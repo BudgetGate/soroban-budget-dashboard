@@ -52,6 +52,8 @@ Budget Gate is not audited and not production-ready.
 
 ## Development
 
+How the app loads, checks and charts the history, and why: [ARCHITECTURE.md](ARCHITECTURE.md).
+
 Requires Node.js 24 (what CI uses).
 
 ```bash
