@@ -24,8 +24,9 @@ export interface SnapshotHistory {
   snapshots: Snapshot[];
 }
 
-// Fallback mock history based on the schema
-const MOCK_HISTORY: SnapshotHistory = {
+// Built-in sample history, shown with a "Sample data" note until a data source URL is entered.
+// Its numbers are invented examples, not measurements.
+const SAMPLE_HISTORY: SnapshotHistory = {
   snapshots: [
     {
       schema_version: "1.0",
@@ -203,9 +204,9 @@ function parseJson(text: string): unknown {
 
 export async function fetchSnapshotHistory(dataSourceUrl?: string, now: () => number = Date.now): Promise<SnapshotHistory> {
   if (!dataSourceUrl) {
-    // Fallback to mock data if no URL is provided
+    // No data source yet: show the sample history (the page labels it as sample data)
     return new Promise((resolve) => {
-      setTimeout(() => resolve(parseHistory(MOCK_HISTORY)), 500);
+      setTimeout(() => resolve(parseHistory(SAMPLE_HISTORY)), 500);
     });
   }
 
