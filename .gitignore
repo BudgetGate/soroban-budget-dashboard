@@ -22,3 +22,8 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Local environment files (the app reads none, but keep them out of git)
+.env
+.env.*
+!.env.example

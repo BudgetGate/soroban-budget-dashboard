@@ -2,6 +2,16 @@
   "name": "soroban-budget-dashboard",
   "private": true,
   "version": "0.0.0",
+  "description": "Charts Soroban contract resource-cost history written by the Budget Gate GitHub Action. Static site, no backend.",
+  "license": "MIT",
+  "homepage": "https://budgetgate-dashboard.vercel.app",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/BudgetGate/soroban-budget-dashboard.git"
+  },
+  "bugs": {
+    "url": "https://github.com/BudgetGate/soroban-budget-dashboard/issues"
+  },
   "type": "module",
   "scripts": {
     "dev": "vite",
