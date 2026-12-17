@@ -52,7 +52,12 @@ export function slope(values: number[]): number {
   return den === 0 ? 0 : num / den;
 }
 
-function capTrend(name: string, measured: FunctionRow[]): CapTrend | null {
+export interface TrendThresholds {
+  capWarningPct: number;
+  creepTotalPct: number;
+}
+
+function capTrend(name: string, measured: FunctionRow[], capWarningPct: number): CapTrend | null {
   const window = measured.slice(-CAP_WINDOW);
   if (window.length < CAP_WINDOW) return null;
   // A window that mixes snapshots with and without a cap figure is not a trend.
@@ -60,13 +65,13 @@ function capTrend(name: string, measured: FunctionRow[]): CapTrend | null {
   const recent = window.map(r => r.pctOfNetworkCap as number);
   const latest = recent[recent.length - 1];
   const s = slope(recent);
-  if (latest >= CAP_WARNING_PCT) return { kind: 'cap', name, recent, slope: s, commitsToWarning: 0 };
+  if (latest >= capWarningPct) return { kind: 'cap', name, recent, slope: s, commitsToWarning: 0 };
   if (s <= 0) return null;
-  const commitsToWarning = Math.ceil((CAP_WARNING_PCT - latest) / s);
+  const commitsToWarning = Math.ceil((capWarningPct - latest) / s);
   return commitsToWarning <= CAP_HORIZON_COMMITS ? { kind: 'cap', name, recent, slope: s, commitsToWarning } : null;
 }
 
-function creepTrends(name: string, measured: FunctionRow[]): CreepTrend[] {
+function creepTrends(name: string, measured: FunctionRow[], creepTotalPct: number): CreepTrend[] {
   const window = measured.slice(-(CREEP_RISES + 1));
   if (window.length < CREEP_RISES + 1) return [];
   const trends: CreepTrend[] = [];
@@ -76,7 +81,7 @@ function creepTrends(name: string, measured: FunctionRow[]): CreepTrend[] {
     const v = values as number[];
     if (v[0] <= 0 || !v.every((x, i) => i === 0 || x > v[i - 1])) continue;
     const totalPct = ((v[v.length - 1] - v[0]) / v[0]) * 100;
-    if (totalPct < CREEP_TOTAL_PCT) continue;
+    if (totalPct < creepTotalPct) continue;
     const largestStepPct = Math.max(...v.slice(1).map((x, i) => ((x - v[i]) / v[i]) * 100));
     trends.push({ kind: 'creep', name, metric, values: v, commits: window.map(r => r.commit), totalPct, largestStepPct });
   }
@@ -85,16 +90,18 @@ function creepTrends(name: string, measured: FunctionRow[]): CreepTrend[] {
 
 // Trends for every function in the latest snapshot. Measurements are the snapshots that
 // contain the function; a function removed from the latest snapshot is not flagged.
-export function findTrends(snapshots: Snapshot[]): Trend[] {
+export function findTrends(snapshots: Snapshot[], thresholds?: Partial<TrendThresholds>): Trend[] {
   if (snapshots.length === 0) return [];
+  const capWarningPct = thresholds?.capWarningPct ?? CAP_WARNING_PCT;
+  const creepTotalPct = thresholds?.creepTotalPct ?? CREEP_TOTAL_PCT;
   const trends: Trend[] = [];
   // Once per name: an older snapshot can repeat one (see uniqueFunction).
   const names = new Set(snapshots[snapshots.length - 1].functions.map(fn => fn.name));
   for (const name of names) {
     const measured = functionHistory(snapshots, name).filter(r => r.present);
-    const cap = capTrend(name, measured);
+    const cap = capTrend(name, measured, capWarningPct);
     if (cap) trends.push(cap);
-    trends.push(...creepTrends(name, measured));
+    trends.push(...creepTrends(name, measured, creepTotalPct));
   }
   return trends;
 }

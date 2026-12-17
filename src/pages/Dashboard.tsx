@@ -1,14 +1,18 @@
 import { useState, useMemo, useCallback } from 'react';
 import { Zap, ChevronDown, Clock, FlaskConical } from 'lucide-react';
 import type { SnapshotHistory } from '../api';
-import { functionHistory, functionSummaries, hasCpuRegression, toChartPoints } from '../metrics';
+import { findCostJumps, functionHistory, functionSummaries, hasCpuRegression, toChartPoints } from '../metrics';
 import Header from '../components/Header';
+import JumpLog from '../components/JumpLog';
 import MetricChart from '../components/MetricChart';
 import { FunctionHistoryTable, FunctionsTable } from '../components/FunctionTables';
 import { EmptyScreen, ErrorScreen, LoadingScreen, RateLimitedScreen } from '../components/StateScreens';
 import StatusCards from '../components/StatusCards';
 import TelemetryGuide from '../components/TelemetryGuide';
+import ThresholdSettings from '../components/ThresholdSettings';
 import TrendAlerts from '../components/TrendAlerts';
+import { loadThresholds, saveThresholds } from '../thresholds';
+import type { AlertThresholds } from '../thresholds';
 import { capRuleApplies, findTrends } from '../trends';
 import { useHistory } from '../useHistory';
 import type { FetchInfo, HistoryState } from '../useHistory';
@@ -30,11 +34,23 @@ interface HistoryViewProps {
   fetchInfo: FetchInfo | null;
   isSample: boolean;
   selectedFunction: string;
-  onSelect: (name: string) => void;
+  highlightCommit: string | null;
+  thresholds: AlertThresholds;
+  onThresholdsChange: (next: AlertThresholds) => void;
+  onSelect: (name: string, commit?: string | null) => void;
 }
 
 // The loaded history, which has at least one snapshot.
-function HistoryView({ history, fetchInfo, isSample, selectedFunction, onSelect }: HistoryViewProps) {
+function HistoryView({
+  history,
+  fetchInfo,
+  isSample,
+  selectedFunction,
+  highlightCommit,
+  thresholds,
+  onThresholdsChange,
+  onSelect,
+}: HistoryViewProps) {
   const { snapshots } = history;
 
   const allFunctions = useMemo(
@@ -47,11 +63,22 @@ function HistoryView({ history, fetchInfo, isSample, selectedFunction, onSelect 
     () => (selectedFunction !== 'all' ? functionHistory(snapshots, selectedFunction) : []),
     [snapshots, selectedFunction]
   );
-  const trends = useMemo(() => findTrends(snapshots), [snapshots]);
+  const trends = useMemo(
+    () => findTrends(snapshots, { capWarningPct: thresholds.capWarningPct, creepTotalPct: thresholds.creepTotalPct }),
+    [snapshots, thresholds.capWarningPct, thresholds.creepTotalPct]
+  );
   const capRuleUsable = useMemo(() => capRuleApplies(snapshots), [snapshots]);
-  const hasRegression = useMemo(() => hasCpuRegression(snapshots), [snapshots]);
+  const hasRegression = useMemo(
+    () => hasCpuRegression(snapshots, thresholds.regressionPct),
+    [snapshots, thresholds.regressionPct]
+  );
+  const costJumps = useMemo(
+    () => findCostJumps(snapshots, thresholds.regressionPct),
+    [snapshots, thresholds.regressionPct]
+  );
 
-  const showAllFunctions = useCallback(() => onSelect('all'), [onSelect]);
+  const showAllFunctions = useCallback(() => onSelect('all', null), [onSelect]);
+  const handleSelectJump = useCallback((fnName: string, commit: string) => onSelect(fnName, commit), [onSelect]);
 
   return (
     <div className="animate-in fade-in slide-in-from-bottom-4 duration-700 ease-out fill-mode-both">
@@ -77,13 +104,28 @@ function HistoryView({ history, fetchInfo, isSample, selectedFunction, onSelect 
 
       <TelemetryGuide />
 
+      <ThresholdSettings thresholds={thresholds} onChange={onThresholdsChange} />
+
       <StatusCards
         latestSnapshot={snapshots[snapshots.length - 1]}
         hasRegression={hasRegression}
         functionCount={allFunctions.length}
+        regressionLimitPct={thresholds.regressionPct}
       />
 
-      <TrendAlerts trends={trends} capRuleApplies={capRuleUsable} onSelect={onSelect} />
+      <TrendAlerts
+        trends={trends}
+        capRuleApplies={capRuleUsable}
+        onSelect={onSelect}
+        capWarningPct={thresholds.capWarningPct}
+        creepTotalPct={thresholds.creepTotalPct}
+      />
+
+      <JumpLog
+        jumps={costJumps}
+        limitPct={thresholds.regressionPct}
+        onSelectJump={handleSelectJump}
+      />
 
       {/* Charts Section */}
       <div className="glass-panel overflow-hidden">
@@ -138,7 +180,12 @@ function HistoryView({ history, fetchInfo, isSample, selectedFunction, onSelect 
         {selectedFunction === 'all' ? (
           <FunctionsTable summaries={summaries} onSelect={onSelect} />
         ) : (
-          <FunctionHistoryTable name={selectedFunction} rows={selectedHistory} onBack={showAllFunctions} />
+          <FunctionHistoryTable
+            name={selectedFunction}
+            rows={selectedHistory}
+            onBack={showAllFunctions}
+            highlightCommit={highlightCommit}
+          />
         )}
       </div>
     </div>
@@ -149,6 +196,18 @@ function Dashboard() {
   const { source, state, load } = useHistory();
   // Kept here, so the selection survives loading another source.
   const [selectedFunction, setSelectedFunction] = useState<string>('all');
+  const [highlightCommit, setHighlightCommit] = useState<string | null>(null);
+  const [thresholds, setThresholds] = useState<AlertThresholds>(() => loadThresholds());
+
+  const handleSelect = useCallback((name: string, commit: string | null = null) => {
+    setSelectedFunction(name);
+    setHighlightCommit(commit);
+  }, []);
+
+  const handleThresholdsChange = useCallback((next: AlertThresholds) => {
+    setThresholds(next);
+    saveThresholds(next);
+  }, []);
 
   const content = (current: HistoryState) => {
     switch (current.status) {
@@ -162,7 +221,10 @@ function Dashboard() {
           fetchInfo={current.fetchInfo}
           isSample={!source}
           selectedFunction={selectedFunction}
-          onSelect={setSelectedFunction}
+          highlightCommit={highlightCommit}
+          thresholds={thresholds}
+          onThresholdsChange={handleThresholdsChange}
+          onSelect={handleSelect}
         />
       );
     }

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { Snapshot, SnapshotFunction } from './api';
-import { functionHistory, functionSummaries, hasCpuRegression, metricValue, toChartPoints } from './metrics';
+import { findCostJumps, functionHistory, functionSummaries, hasCpuRegression, metricValue, toChartPoints } from './metrics';
 import type { FunctionRow, MetricKey } from './metrics';
 
 function fn(name: string, overrides: Partial<SnapshotFunction> = {}): SnapshotFunction {
@@ -177,5 +177,59 @@ describe('functionSummaries', () => {
   it('shows the repeated row when the name was never measured alone', () => {
     const [summary] = functionSummaries([snapshotAt('aaaaaaa111', [fn('mint'), fn('mint', { cpu_instructions: 900 })])]);
     expect(summary.latest).toMatchObject({ commit: 'aaaaaaa', present: false, repeated: true });
+  });
+});
+
+describe('hasCpuRegression with custom limit', () => {
+  it('respects a custom regression limit percentage', () => {
+    const snaps = [snapshot([fn('mint', { cpu_instructions: 100 })]), snapshot([fn('mint', { cpu_instructions: 115 })])];
+    expect(hasCpuRegression(snaps, 10)).toBe(true);
+    expect(hasCpuRegression(snaps, 20)).toBe(false);
+  });
+});
+
+describe('findCostJumps', () => {
+  it('returns empty when no metric rises above the limit', () => {
+    const snaps = [
+      snapshotAt('aaaaaaa111', [fn('mint', { cpu_instructions: 100 })]),
+      snapshotAt('bbbbbbb222', [fn('mint', { cpu_instructions: 110 })]),
+    ];
+    expect(findCostJumps(snaps)).toEqual([]);
+  });
+
+  it('finds jumps across history, marks undone ones, and sorts newest first', () => {
+    const s1 = { ...snapshotAt('aaaaaaa111', [fn('mint', { cpu_instructions: 100, write_bytes: 20 })]), generated_at: '2026-10-01T12:00:00Z' };
+    const s2 = { ...snapshotAt('bbbbbbb222', [fn('mint', { cpu_instructions: 150, write_bytes: 20 })]), generated_at: '2026-10-02T12:00:00Z' };
+    const s3 = { ...snapshotAt('ccccccc333', [fn('mint', { cpu_instructions: 95, write_bytes: 40 })]), generated_at: '2026-10-03T12:00:00Z' };
+
+    const jumps = findCostJumps([s1, s2, s3]);
+    expect(jumps).toHaveLength(2);
+    expect(jumps[0]).toMatchObject({
+      commit: 'ccccccc',
+      fnName: 'mint',
+      metric: 'write_bytes',
+      oldValue: 20,
+      newValue: 40,
+      changePct: 100,
+      undone: false,
+    });
+    expect(jumps[1]).toMatchObject({
+      commit: 'bbbbbbb',
+      fnName: 'mint',
+      metric: 'cpu_instructions',
+      oldValue: 100,
+      newValue: 150,
+      changePct: 50,
+      undone: true,
+    });
+  });
+
+  it('respects a custom limit percentage', () => {
+    const snaps = [
+      snapshotAt('aaaaaaa111', [fn('mint', { cpu_instructions: 100 })]),
+      snapshotAt('bbbbbbb222', [fn('mint', { cpu_instructions: 115 })]),
+    ];
+    expect(findCostJumps(snaps, 10)).toHaveLength(1);
+    expect(findCostJumps(snaps, 20)).toEqual([]);
   });
 });

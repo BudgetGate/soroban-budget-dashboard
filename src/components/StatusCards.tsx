@@ -5,9 +5,10 @@ interface StatusCardsProps {
   latestSnapshot: Snapshot;
   hasRegression: boolean;
   functionCount: number;
+  regressionLimitPct?: number;
 }
 
-function StatusCards({ latestSnapshot, hasRegression, functionCount }: StatusCardsProps) {
+function StatusCards({ latestSnapshot, hasRegression, functionCount, regressionLimitPct = 10 }: StatusCardsProps) {
   const regressionStatus = hasRegression ? 'Regression Detected' : 'Clear';
 
   return (
@@ -32,7 +33,7 @@ function StatusCards({ latestSnapshot, hasRegression, functionCount }: StatusCar
             {regressionStatus}
           </p>
           <p className={`text-[10px] uppercase mt-1 ${regressionStatus === 'Clear' ? 'text-[#00ff9d]/50' : 'text-[#ff0080]/60'}`}>
-            Monitors resource usage spikes {'>'}10%.
+            Monitors resource usage spikes {'>'}{regressionLimitPct}%.
           </p>
         </div>
         <div className="relative z-10">

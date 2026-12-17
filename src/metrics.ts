@@ -108,18 +108,90 @@ export function functionHistory(snapshots: Snapshot[], name: string): FunctionRo
   });
 }
 
-// CPU growth between two snapshots above which the regression card alerts.
-const REGRESSION_FACTOR = 1.1;
+// Default CPU growth (%) between two snapshots above which the regression card alerts.
+export const DEFAULT_REGRESSION_LIMIT_PCT = 10;
 
-// Whether any function's CPU grew by more than 10% between the last two snapshots. A function
+// Whether any function's CPU grew by more than limitPct% between the last two snapshots. A function
 // that is missing from or repeated in either one has no measurement to compare.
-export function hasCpuRegression(snapshots: Snapshot[]): boolean {
+export function hasCpuRegression(snapshots: Snapshot[], limitPct: number = DEFAULT_REGRESSION_LIMIT_PCT): boolean {
   if (snapshots.length < 2) return false;
   const [previous, latest] = snapshots.slice(-2);
+  const factor = 1 + limitPct / 100;
   return latest.functions.some(({ name }) => {
     const now = uniqueFunction(latest, name);
     const before = uniqueFunction(previous, name);
-    return now !== undefined && before !== undefined && now.cpu_instructions > before.cpu_instructions * REGRESSION_FACTOR;
+    return now !== undefined && before !== undefined && now.cpu_instructions > before.cpu_instructions * factor;
+  });
+}
+
+export interface CostJump {
+  id: string;
+  commit: string;
+  generatedAt: string;
+  fnName: string;
+  metric: MetricKey;
+  oldValue: number;
+  newValue: number;
+  changePct: number;
+  undone: boolean;
+  order: number;
+}
+
+// Every rise above limitPct% across all functions and metrics in the history.
+// A jump is marked undone if a later measurement of the same function returns to or below oldValue.
+export function findCostJumps(snapshots: Snapshot[], limitPct: number = DEFAULT_REGRESSION_LIMIT_PCT): CostJump[] {
+  if (snapshots.length < 2) return [];
+  const names = Array.from(new Set(snapshots.flatMap(s => s.functions.map(f => f.name))));
+  const jumps: CostJump[] = [];
+
+  for (const fnName of names) {
+    const rows = functionHistory(snapshots, fnName);
+    const measuredIndices: number[] = [];
+    rows.forEach((r, idx) => {
+      if (r.present) measuredIndices.push(idx);
+    });
+
+    for (let m = 1; m < measuredIndices.length; m++) {
+      const prevIdx = measuredIndices[m - 1];
+      const currIdx = measuredIndices[m];
+      const prevRow = rows[prevIdx];
+      const currRow = rows[currIdx];
+
+      for (const metric of METRIC_KEYS) {
+        const oldValue = prevRow.values[metric];
+        const newValue = currRow.values[metric];
+        const changePct = currRow.changePct[metric];
+        if (oldValue === null || newValue === null || changePct === null || changePct <= limitPct) continue;
+
+        let undone = false;
+        for (let k = m + 1; k < measuredIndices.length; k++) {
+          const laterVal = rows[measuredIndices[k]].values[metric];
+          if (laterVal !== null && laterVal <= oldValue) {
+            undone = true;
+            break;
+          }
+        }
+
+        jumps.push({
+          id: `${fnName}-${metric}-${currIdx}`,
+          commit: currRow.commit,
+          generatedAt: currRow.generatedAt,
+          fnName,
+          metric,
+          oldValue,
+          newValue,
+          changePct,
+          undone,
+          order: currIdx,
+        });
+      }
+    }
+  }
+
+  return jumps.sort((a, b) => {
+    const timeDiff = Date.parse(b.generatedAt || '') - Date.parse(a.generatedAt || '');
+    if (!Number.isNaN(timeDiff) && timeDiff !== 0) return timeDiff;
+    return b.order - a.order;
   });
 }
 
