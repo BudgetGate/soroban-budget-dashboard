@@ -18,6 +18,7 @@ import TrendAlerts from '../components/TrendAlerts';
 import TopMovers from '../components/TopMovers';
 import FunctionChanges from '../components/FunctionChanges';
 import SingleSnapshotGuide from '../components/SingleSnapshotGuide';
+import DataDetails from '../components/DataDetails';
 import { capRuleApplies, findTrends } from '../trends';
 import { clearRecentSources, forgetRecentSource, loadRecentSources, rememberRecentSource } from '../recentSources';
 import { useHistory } from '../useHistory';
@@ -61,10 +62,12 @@ interface HistoryViewProps {
   relative: boolean;
   onRelativeChange: (relative: boolean) => void;
   sourceKey: string;
+  // The data source as entered ('' is the sample data), for the data details panel.
+  source: string;
 }
 
 // The loaded history, which has at least one snapshot.
-function HistoryView({ history, fetchInfo, isSample, selection, onSelectionChange, range, onRangeChange, relative, onRelativeChange, sourceKey }: HistoryViewProps) {
+function HistoryView({ history, fetchInfo, isSample, selection, onSelectionChange, range, onRangeChange, relative, onRelativeChange, sourceKey, source }: HistoryViewProps) {
   const { snapshots } = history;
   // A range from another history may not fit this one.
   const visibleRange = useMemo<IndexRange>(
@@ -144,6 +147,8 @@ function HistoryView({ history, fetchInfo, isSample, selection, onSelectionChang
           {fetchInfo.freshUntil > fetchInfo.fetchedAt && ` Refreshing before ${fetchInfo.freshUntil.toLocaleTimeString()} reuses this copy, which GitHub marks as fresh until then.`}
         </p>
       )}
+
+      <DataDetails source={source} history={history} />
 
       <TelemetryGuide />
 
@@ -347,6 +352,7 @@ function Dashboard() {
           selection={selection}
           onSelectionChange={setSelection}
           sourceKey={source || 'sample-data'}
+          source={source}
           range={range}
           onRangeChange={setRange}
           relative={relative}

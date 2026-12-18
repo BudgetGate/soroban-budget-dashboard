@@ -1,6 +1,6 @@
 import { cloneElement, isValidElement } from 'react';
 import type { ComponentProps } from 'react';
-import { render, screen, fireEvent, within, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, within, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import App from './App';
@@ -967,5 +967,97 @@ describe('Dashboard App UI Component', () => {
       const changes = await screen.findByRole('region', { name: 'Function changes' });
       expect(within(changes).getByText('No functions were added or removed across the recorded commits.')).toBeInTheDocument();
     });
+  });
+});
+
+describe('data details', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.localStorage.clear();
+  });
+
+  const panel = () => screen.getByText('Data details').closest('details')!;
+
+  const loadSource = async (url: string) => {
+    fireEvent.change(screen.getByPlaceholderText('DATASOURCE_URL'), { target: { value: url } });
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh Data' }));
+  };
+
+  it('shows what was loaded, folded at first, and hides tokens in the address', async () => {
+    fetchHistory.mockResolvedValue({ snapshots: [snapshot('aaaaaaa', [fn('mint', 1)]), snapshot('bbbbbbb', [fn('mint', 2), fn('burn', 3)])] });
+    render(<App />);
+    await screen.findByRole('region', { name: 'Functions' });
+    await loadSource('https://raw.githubusercontent.com/o/r/main/history.json?token=GHSAT0SECRET');
+    await waitFor(() => expect(fetchHistory).toHaveBeenLastCalledWith('https://raw.githubusercontent.com/o/r/main/history.json?token=GHSAT0SECRET'));
+    await screen.findByRole('region', { name: 'Functions' });
+
+    expect(panel()).not.toHaveAttribute('open');
+    expect(within(panel()).getByText(/2 snapshots/)).toBeInTheDocument();
+    expect(panel()).toHaveTextContent('Sourcehttps://raw.githubusercontent.com/o/r/main/history.json?token=[hidden]');
+    expect(panel()).toHaveTextContent('Snapshots2');
+    expect(panel()).toHaveTextContent('Period2026-08-01T12:00:00Z to 2026-08-01T12:00:00Z');
+    expect(panel()).toHaveTextContent('Networkstestnet');
+    expect(panel()).toHaveTextContent('Schema versions1.0');
+    expect(panel()).toHaveTextContent('Functions2 (2 in the latest snapshot)');
+    expect(panel()).toHaveTextContent('No oddities found');
+    expect(document.body).not.toHaveTextContent('GHSAT0SECRET');
+  });
+
+  it('points out oddities', async () => {
+    fetchHistory.mockResolvedValue({
+      snapshots: [
+        snapshot('aaaaaaa', [fn('mint', 1)]),
+        { ...snapshot('aaaaaaa', [fn('mint', 2), fn('mint', 3)]), generated_at: '' },
+      ],
+    });
+    render(<App />);
+    await screen.findByRole('region', { name: 'Functions' });
+
+    expect(within(panel()).getByText('3 oddities')).toBeInTheDocument();
+    const oddities = within(panel()).getByRole('list', { name: 'Oddities' });
+    expect(within(oddities).getAllByRole('listitem').map(li => li.textContent?.trim())).toEqual([
+      'Same commit more than once: aaaaaaa in snapshots 1, 2.',
+      'No measurement time: snapshot 2 (aaaaaaa).',
+      'Repeated function names: mint 2 times in snapshot 2 (aaaaaaa). Such a function counts as not measured in that snapshot.',
+    ]);
+  });
+
+  it('works for the built-in sample', async () => {
+    fetchHistory.mockResolvedValue({ snapshots: [snapshot('aaaaaaa', [fn('mint', 1)])] });
+    render(<App />);
+    await screen.findByRole('region', { name: 'Functions' });
+    expect(panel()).toHaveTextContent('SourceBuilt-in sample data');
+  });
+
+  it('copies the details for a bug report', async () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    fetchHistory.mockResolvedValue({ snapshots: [snapshot('aaaaaaa', [fn('mint', 1)])] });
+    render(<App />);
+    await screen.findByRole('region', { name: 'Functions' });
+
+    await act(async () => fireEvent.click(within(panel()).getByRole('button', { name: 'Copy for a bug report' })));
+    expect(writeText).toHaveBeenCalledWith([
+      'Budget Gate dashboard: loaded data',
+      'Source: Built-in sample data',
+      'Snapshots: 1',
+      'Period: 2026-08-01T12:00:00Z to 2026-08-01T12:00:00Z',
+      'Networks: testnet',
+      'Schema versions: 1.0',
+      'Functions: 1 (1 in the latest snapshot)',
+      'Oddities: none found',
+    ].join('\n'));
+    expect(within(panel()).getByRole('status')).toHaveTextContent('Copied.');
+  });
+
+  it('offers the text to select when copying is blocked', async () => {
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: vi.fn(() => Promise.reject(new Error('denied'))) }, configurable: true });
+    fetchHistory.mockResolvedValue({ snapshots: [snapshot('aaaaaaa', [fn('mint', 1)])] });
+    render(<App />);
+    await screen.findByRole('region', { name: 'Functions' });
+
+    await act(async () => fireEvent.click(within(panel()).getByRole('button', { name: 'Copy for a bug report' })));
+    expect(within(panel()).getByRole('status')).toHaveTextContent('This browser blocked copying');
+    expect((within(panel()).getByLabelText('Data details as text') as HTMLTextAreaElement).value).toContain('Snapshots: 1');
   });
 });
