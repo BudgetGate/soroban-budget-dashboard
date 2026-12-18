@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { Snapshot, SnapshotFunction } from './api';
-import { compareFunctionNames, comparisonRows, functionChanges, functionHistory, functionKey, functionSummaries, groupFunctionSummaries, hasCpuRegression, METRIC_KEYS, metricValue, OTHER_KEY, STACK_NAMED, stackedSeries, toChartPoints, topMovers, toRelativePoints } from './metrics';
+import { compareFunctionNames, comparisonRows, functionChanges, functionHistory, functionKey, functionSummaries, groupFunctionSummaries, hasCpuRegression, METRIC_KEYS, metricValue, OTHER_KEY, STACK_NAMED, stackedSeries, toChartPoints, topMovers, toRelativePoints, TREND_WINDOW } from './metrics';
 import type { ChartPoint, FunctionRow, MetricKey } from './metrics';
 
 function fn(name: string, overrides: Partial<SnapshotFunction> = {}): SnapshotFunction {
@@ -499,5 +499,27 @@ describe('stackedSeries', () => {
 
   it('is empty for an empty history', () => {
     expect(stackedSeries([], 'cpu_instructions', false)).toEqual({ parts: [], rows: [], grouped: [] });
+  });
+});
+
+describe('functionSummaries recent rows', () => {
+  it('keeps the last TREND_WINDOW measurements of each function, oldest first, without snapshots that lack it', () => {
+    const snapshots = Array.from({ length: TREND_WINDOW + 5 }, (_, i) =>
+      snapshotAt(`c${String(i).padStart(9, '0')}`, i === TREND_WINDOW ? [fn('other')] : [fn('bump', { cpu_instructions: 100 + i })]),
+    );
+    const bump = functionSummaries(snapshots).find(s => s.name === 'bump')!;
+    expect(bump.recent).toHaveLength(TREND_WINDOW);
+    expect(bump.recent.every(r => r.present)).toBe(true);
+    expect(bump.recent.at(-1)!.values.cpu_instructions).toBe(100 + TREND_WINDOW + 4);
+    expect(bump.recent[0].values.cpu_instructions).toBe(104);
+  });
+
+  it('keeps a snapshot that repeats the name, with unknown values', () => {
+    const summaries = functionSummaries([
+      snapshotAt('aaaaaaa111', [fn('bump', { cpu_instructions: 100 })]),
+      snapshotAt('bbbbbbb222', [fn('bump'), fn('bump')]),
+      snapshotAt('ccccccc333', [fn('bump', { cpu_instructions: 120 })]),
+    ]);
+    expect(summaries[0].recent.map(r => r.values.cpu_instructions)).toEqual([100, null, 120]);
   });
 });

@@ -1,6 +1,7 @@
 import { memo, useMemo, useState } from 'react';
 import { ArrowLeft, ChevronRight, ListTree, History } from 'lucide-react';
-import { groupFunctionSummaries } from '../metrics';
+import { groupFunctionSummaries, TREND_WINDOW } from '../metrics';
+import TrendLine from './TrendLine';
 import type { FunctionGroup, FunctionGroupSeparator, FunctionRow, FunctionSummary, MetricKey } from '../metrics';
 
 const COLUMNS: { key: MetricKey; label: string }[] = [
@@ -84,15 +85,22 @@ function MetricCell({ row, metric }: { row: FunctionRow; metric: MetricKey }) {
   );
 }
 
+// The trend column is left out on narrow screens, where the table already scrolls sideways.
+const trendCell = 'hidden sm:table-cell';
+
 function SummaryTable({
   summaries,
   onSelect,
   caption,
+  trendMetric,
 }: {
   summaries: FunctionSummary[];
   onSelect: (name: string) => void;
   caption: string;
+  // The metric the trend line shows; null hides the column.
+  trendMetric: MetricKey | null;
 }) {
+  const trendLabel = COLUMNS.find(c => c.key === trendMetric)?.label ?? '';
   return (
     <div className="overflow-x-auto">
       <table className="w-full border-collapse font-mono">
@@ -101,12 +109,13 @@ function SummaryTable({
           <tr className="border-b border-[#00ff9d]/20">
             <th className={th} scope="col">Function</th>
             <th className={th} scope="col">Measured at</th>
+            {trendMetric && <th className={`${th} ${trendCell}`} scope="col">Trend, last {TREND_WINDOW}</th>}
             {COLUMNS.map(c => <th key={c.key} className={`${th} text-right`} scope="col">{c.label}</th>)}
             <th className={`${th} text-right`} scope="col">Of network cap</th>
           </tr>
         </thead>
         <tbody>
-          {summaries.map(({ name, latest, inLatestSnapshot }) => (
+          {summaries.map(({ name, latest, inLatestSnapshot, recent }) => (
             <tr key={name} className="border-b border-[#00ff9d]/10 hover:bg-[#00ff9d]/5">
               <th className={`${td} text-left`} scope="row">
                 <button
@@ -123,6 +132,11 @@ function SummaryTable({
                 {formatCommit(latest.commit)}
                 {!inLatestSnapshot && <span className="ml-2 text-[#ff0080] uppercase">not in latest snapshot</span>}
               </td>
+              {trendMetric && (
+                <td className={`${td} ${trendCell}`}>
+                  <TrendLine values={recent.map(r => r.values[trendMetric])} label={trendLabel} />
+                </td>
+              )}
               {latest.present ? (
                 <>
                   {COLUMNS.map(c => <MetricCell key={c.key} row={latest} metric={c.key} />)}
@@ -151,6 +165,7 @@ interface FunctionsTableProps {
 // presented as a display choice rather than a property of the snapshot.
 function FunctionsTableView({ summaries, onSelect, sourceKey }: FunctionsTableProps) {
   const [choice, setChoice] = useState(() => ({ sourceKey, separator: readStoredGrouping(sourceKey) }));
+  const [trendMetric, setTrendMetric] = useState<MetricKey | null>('cpu_instructions');
   const separator = choice.sourceKey === sourceKey ? choice.separator : readStoredGrouping(sourceKey);
 
   const grouped = useMemo(
@@ -181,7 +196,26 @@ function FunctionsTableView({ summaries, onSelect, sourceKey }: FunctionsTablePr
             Latest measurement of each function, with the change since its previous one. Select a function for its full history.
           </p>
         </div>
-        <div className="shrink-0">
+        <div className="flex flex-col sm:flex-row gap-4 shrink-0">
+        <div className="hidden sm:block">
+          <label htmlFor="function-trend" className="block text-xs text-[#00ff9d] font-bold uppercase tracking-widest mb-1">
+            Trend line
+          </label>
+          <select
+            id="function-trend"
+            value={trendMetric ?? ''}
+            onChange={event => setTrendMetric(COLUMNS.find(c => c.key === event.target.value)?.key ?? null)}
+            aria-describedby="function-trend-hint"
+            className="glass-input text-[#00ff9d] text-xs block w-full sm:w-48 p-2 outline-none cursor-pointer font-mono"
+          >
+            {COLUMNS.map(c => <option key={c.key} value={c.key} className="bg-[#030303]">{c.label}</option>)}
+            <option value="" className="bg-[#030303]">Off</option>
+          </select>
+          <p id="function-trend-hint" className="text-[10px] text-[#00ff9d]/50 mt-1 max-w-48">
+            Each function's last {TREND_WINDOW} measurements, scaled to its own range. Gaps are values not reported.
+          </p>
+        </div>
+        <div>
           <label htmlFor="function-grouping" className="block text-xs text-[#00ff9d] font-bold uppercase tracking-widest mb-1">
             Group by contract
           </label>
@@ -202,10 +236,11 @@ function FunctionsTableView({ summaries, onSelect, sourceKey }: FunctionsTablePr
             Inferred from function names; display only. Remembered for this data source.
           </p>
         </div>
+        </div>
       </div>
 
       {!grouped ? (
-        <SummaryTable summaries={summaries} onSelect={onSelect} caption="All functions" />
+        <SummaryTable summaries={summaries} onSelect={onSelect} caption="All functions" trendMetric={trendMetric} />
       ) : (
         <div className="space-y-4">
           {grouped.groups.map(group => (
@@ -214,7 +249,7 @@ function FunctionsTableView({ summaries, onSelect, sourceKey }: FunctionsTablePr
                 <span className="font-bold">{group.name}</span>
                 <span className="text-[#00ff9d]/60"> · {functionCount(group.summaries.length)} · {largestChangeText(group)}</span>
               </summary>
-              <SummaryTable summaries={group.summaries} onSelect={onSelect} caption={`Functions in ${group.name}`} />
+              <SummaryTable summaries={group.summaries} onSelect={onSelect} caption={`Functions in ${group.name}`} trendMetric={trendMetric} />
             </details>
           ))}
           {grouped.ungrouped.length > 0 && (
@@ -223,7 +258,7 @@ function FunctionsTableView({ summaries, onSelect, sourceKey }: FunctionsTablePr
                 <span className="font-bold">Ungrouped functions</span>
                 <span className="text-[#00ff9d]/60"> · {functionCount(grouped.ungrouped.length)}</span>
               </summary>
-              <SummaryTable summaries={grouped.ungrouped} onSelect={onSelect} caption="Functions without a group" />
+              <SummaryTable summaries={grouped.ungrouped} onSelect={onSelect} caption="Functions without a group" trendMetric={trendMetric} />
             </details>
           )}
           {grouped.groups.length === 0 && grouped.ungrouped.length === 0 && (

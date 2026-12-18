@@ -134,10 +134,16 @@ export function hasCpuRegression(snapshots: Snapshot[]): boolean {
 
 // One row per function in the history: its latest measurement, and whether the latest
 // snapshot still contains it. Functions in the latest snapshot come first, in its order.
+// How many of a function's measurements the Functions table's trend line shows.
+export const TREND_WINDOW = 20;
+
 export interface FunctionSummary {
   name: string;
   latest: FunctionRow;
   inLatestSnapshot: boolean;
+  // The function's last TREND_WINDOW measurements (snapshots that contain it), oldest first. A
+  // snapshot that repeats its name has unknown values there, so the trend line shows a gap.
+  recent: FunctionRow[];
 }
 
 export function functionSummaries(snapshots: Snapshot[]): FunctionSummary[] {
@@ -154,7 +160,7 @@ export function functionSummaries(snapshots: Snapshot[]): FunctionSummary[] {
     const rows = functionHistory(snapshots, name).filter(r => r.present || r.repeated);
     const measured = rows.filter(r => r.present);
     const latest = measured.length > 0 ? measured[measured.length - 1] : rows[rows.length - 1];
-    return { name, latest, inLatestSnapshot: latestNames.has(name) };
+    return { name, latest, inLatestSnapshot: latestNames.has(name), recent: rows.slice(-TREND_WINDOW) };
   });
 }
 
