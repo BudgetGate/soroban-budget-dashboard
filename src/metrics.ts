@@ -69,6 +69,13 @@ export function toChartPoints(snapshots: Snapshot[], selectedFunction: string): 
   });
 }
 
+// The change from a previous value to a value, as a percentage of the previous one. null when
+// either is unknown, or the previous one is 0 (a change from nothing has no percentage). The tables
+// and the chart tooltip both use it, so they always agree.
+export function percentChange(before: number | null, value: number | null): number | null {
+  return value !== null && before !== null && before !== 0 ? ((value - before) / before) * 100 : null;
+}
+
 // One function's measurement in one snapshot, for the drill-down tables.
 export interface FunctionRow {
   commit: string;
@@ -109,11 +116,86 @@ export function functionHistory(snapshots: Snapshot[], name: string): FunctionRo
       const value = valueOf(fn, key);
       const before = previous ? previous[key] : null;
       row.values[key] = value;
-      row.changePct[key] = value !== null && before !== null && before !== 0 ? ((value - before) / before) * 100 : null;
+      row.changePct[key] = percentChange(before, value);
     }
     row.pctOfNetworkCap = fn.pct_of_network_cap > 0 ? fn.pct_of_network_cap : null;
     previous = row.values;
     return row;
+  });
+}
+
+// Where a chart point's value comes from and how it changed, for the tooltip.
+export interface SeriesChange {
+  // The value at this point; null when unknown.
+  value: number | null;
+  // The series' previous measurement (the previous snapshot that measured it, as the tables use);
+  // null at the first one. Its value is null when that measurement was incomplete.
+  previous: { value: number | null; commit: string; snapshotsBack: number } | null;
+  change: number | null;
+  changePct: number | null;
+  // With all functions selected: the functions that moved the sum most, largest first.
+  contributors: { name: string; change: number }[];
+}
+
+export interface PointDetail {
+  // The full commit SHA and the snapshot's time, as written.
+  commit: string;
+  generatedAt: string;
+  changes: Record<string, SeriesChange>;
+}
+
+// One chart series: its key, the metric and what it measures: 'all' or one function's name.
+export interface DetailSpec {
+  key: string;
+  metric: MetricKey;
+  scope: string;
+}
+
+export const MAX_CONTRIBUTORS = 3;
+
+// Totals per function name in a snapshot; repeated names add up, as the sum over all functions does.
+function totalsByName(snapshot: Snapshot, metric: MetricKey): Map<string, number> {
+  const totals = new Map<string, number>();
+  for (const f of snapshot.functions) totals.set(f.name, (totals.get(f.name) ?? 0) + (valueOf(f, metric) ?? 0));
+  return totals;
+}
+
+function topContributors(before: Snapshot, now: Snapshot, metric: MetricKey): SeriesChange['contributors'] {
+  const a = totalsByName(before, metric);
+  const b = totalsByName(now, metric);
+  return [...new Set([...a.keys(), ...b.keys()])]
+    .map(name => ({ name, change: (b.get(name) ?? 0) - (a.get(name) ?? 0) }))
+    .filter(c => c.change !== 0)
+    .sort((x, y) => Math.abs(y.change) - Math.abs(x.change) || x.name.localeCompare(y.name))
+    .slice(0, MAX_CONTRIBUTORS);
+}
+
+// For every snapshot, each series' value and its change since the series' previous measurement:
+// the previous snapshot that contained the function (any snapshot with a function, for 'all'),
+// the same rule as functionHistory, so a gap does not hide a jump and the tooltip matches the
+// tables. Pass the whole history and slice the result, so the first visible point still has its
+// previous measurement.
+export function pointDetails(snapshots: Snapshot[], specs: DetailSpec[]): PointDetail[] {
+  const measured = (snapshot: Snapshot, scope: string) => (scope === 'all' ? snapshot.functions.length > 0 : uniqueFunction(snapshot, scope) !== undefined);
+  const lastMeasured = new Map<string, number>();
+  return snapshots.map((snapshot, i) => {
+    const changes: Record<string, SeriesChange> = {};
+    for (const { key, metric, scope } of specs) {
+      const value = metricValue(snapshot, scope, metric);
+      const j = lastMeasured.get(key);
+      const before = j === undefined ? null : snapshots[j];
+      const beforeValue = before ? metricValue(before, scope, metric) : null;
+      const known = value !== null && beforeValue !== null;
+      changes[key] = {
+        value,
+        previous: before && j !== undefined ? { value: beforeValue, commit: before.commit_sha, snapshotsBack: i - j } : null,
+        change: known ? value - beforeValue : null,
+        changePct: percentChange(beforeValue, value),
+        contributors: known && scope === 'all' && before ? topContributors(before, snapshot, metric) : [],
+      };
+      if (measured(snapshot, scope)) lastMeasured.set(key, i);
+    }
+    return { commit: snapshot.commit_sha, generatedAt: snapshot.generated_at, changes };
   });
 }
 

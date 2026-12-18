@@ -1,8 +1,8 @@
 import { useState, useMemo, useCallback } from 'react';
 import { Zap, Clock, FlaskConical } from 'lucide-react';
 import type { SnapshotHistory } from '../api';
-import { comparisonRows, functionHistory, functionKey, functionSummaries, hasCpuRegression, MAX_COMPARED, METRIC_KEYS, toChartPoints, toRelativePoints } from '../metrics';
-import type { MetricKey } from '../metrics';
+import { comparisonRows, functionHistory, functionKey, functionSummaries, hasCpuRegression, MAX_COMPARED, METRIC_KEYS, pointDetails, toChartPoints, toRelativePoints } from '../metrics';
+import type { DetailSpec, MetricKey } from '../metrics';
 import Header from '../components/Header';
 import ErrorBoundary from '../components/ErrorBoundary';
 import HistoryRange from '../components/HistoryRange';
@@ -97,11 +97,22 @@ function HistoryView({ history, fetchInfo, isSample, selection, onSelectionChang
     const series = selection.map((name, i) => ({ key: functionKey(name), name, color: COMPARE_COLORS[i], dash: COMPARE_DASHES[i] }));
     return COMPARE_METRICS.map(m => {
       const data = comparisonRows(visibleSnapshots, selection, m.key);
-      if (!relative) return { ...m, series, data, bases: undefined };
+      const specs = selection.map((name): DetailSpec => ({ key: functionKey(name), metric: m.key, scope: name }));
+      const details = pointDetails(snapshots, specs).slice(visibleRange.startIndex, visibleRange.endIndex + 1);
+      if (!relative) return { ...m, series, data, details, bases: undefined };
       const shown = toRelativePoints(data, series.map(s => s.key));
-      return { ...m, series, data: shown.points, bases: shown.bases };
+      return { ...m, series, data: shown.points, details, bases: shown.bases };
     });
-  }, [visibleSnapshots, selection, selectedFunction, relative]);
+  }, [snapshots, visibleSnapshots, visibleRange, selection, selectedFunction, relative]);
+  // What the tooltip says about each point of the one-function or total charts, for every metric.
+  const chartDetails = useMemo(
+    () => {
+      if (selectedFunction === null) return undefined;
+      const specs = METRIC_KEYS.map((metric): DetailSpec => ({ key: metric, metric, scope: selectedFunction }));
+      return pointDetails(snapshots, specs).slice(visibleRange.startIndex, visibleRange.endIndex + 1);
+    },
+    [snapshots, visibleRange, selectedFunction]
+  );
   const relativeData = useMemo(() => (relative ? toRelativePoints(chartData, METRIC_KEYS) : null), [relative, chartData]);
   const shownData = relativeData ? relativeData.points : chartData;
   const bases = relativeData?.bases;
@@ -249,7 +260,7 @@ function HistoryView({ history, fetchInfo, isSample, selection, onSelectionChang
         {selectedFunction === null ? (
           comparison.map(c => (
             <ErrorBoundary key={c.key} level="section" sectionName={`${c.title} chart`} resetKey={history}>
-              <MetricChart title={c.title} unit={c.unit} data={c.data} series={c.series} bases={c.bases} fitAxis={zoomed} />
+              <MetricChart title={c.title} unit={c.unit} data={c.data} series={c.series} bases={c.bases} fitAxis={zoomed} details={c.details} />
             </ErrorBoundary>
           ))
         ) : stacked ? (
@@ -268,6 +279,8 @@ function HistoryView({ history, fetchInfo, isSample, selection, onSelectionChang
               series={CPU_SERIES}
               bases={bases}
               fitAxis={zoomed}
+              details={chartDetails}
+              sum={selectedFunction === 'all'}
             />
             </ErrorBoundary>
             <ErrorBoundary level="section" sectionName="Ledger bytes chart" resetKey={history}>
@@ -278,6 +291,8 @@ function HistoryView({ history, fetchInfo, isSample, selection, onSelectionChang
               series={BYTES_SERIES}
               bases={bases}
               fitAxis={zoomed}
+              details={chartDetails}
+              sum={selectedFunction === 'all'}
             />
             </ErrorBoundary>
             <ErrorBoundary level="section" sectionName="Footprint entries chart" resetKey={history}>
@@ -288,6 +303,8 @@ function HistoryView({ history, fetchInfo, isSample, selection, onSelectionChang
               series={ENTRIES_SERIES}
               bases={bases}
               fitAxis={zoomed}
+              details={chartDetails}
+              sum={selectedFunction === 'all'}
             />
             </ErrorBoundary>
           </>

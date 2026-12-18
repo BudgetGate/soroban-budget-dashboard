@@ -968,4 +968,105 @@ describe('Dashboard App UI Component', () => {
       expect(within(changes).getByText('No functions were added or removed across the recorded commits.')).toBeInTheDocument();
     });
   });
+  describe('point details', () => {
+    beforeEach(() => { drawCharts.drawn = true; });
+    afterEach(() => { drawCharts.drawn = false; });
+
+    const sha = (c: string) => `${c.repeat(7)}0123456789abcdef0123456789abcdef`;
+    // mint: 0 -> 200 -> 250; burn only in the first and last snapshot.
+    const history: SnapshotHistory = {
+      snapshots: [
+        snapshot(sha('a'), [fn('mint', 0), fn('burn', 100)]),
+        snapshot(sha('b'), [fn('mint', 200)]),
+        snapshot(sha('c'), [fn('mint', 250), fn('burn', 400)]),
+      ],
+    };
+
+    function chart() {
+      return screen.getByRole('group', { name: /^CPU instructions chart/ });
+    }
+    function details() {
+      return screen.getByRole('status', { name: 'CPU instructions details' });
+    }
+
+    it('keeps a point open from the keyboard with its full commit, time, change and percentage', async () => {
+      fetchHistory.mockResolvedValue(history);
+      render(<App />);
+      await screen.findByRole('region', { name: 'CPU instructions' });
+      fireEvent.click(screen.getByRole('checkbox', { name: 'mint' }));
+      expect(screen.queryByRole('status', { name: 'CPU instructions details' })).not.toBeInTheDocument();
+
+      fireEvent.keyDown(chart(), { key: 'ArrowRight' });
+      expect(details()).toHaveTextContent('No previous measurement.');
+      expect(details()).toHaveTextContent(sha('a'));
+      fireEvent.keyDown(chart(), { key: 'ArrowRight' });
+      expect(details()).toHaveTextContent(sha('b'));
+      expect(details()).toHaveTextContent('2026-08-01 12:00 UTC');
+      expect(details()).toHaveTextContent('200 instructions');
+      expect(details()).toHaveTextContent('+200 instructions since aaaaaaa');
+      expect(details()).toHaveTextContent('No percentage: the previous value was 0.');
+      expect(details()).not.toHaveTextContent('%)');
+
+      fireEvent.keyDown(chart(), { key: 'ArrowRight' });
+      expect(details()).toHaveTextContent('250 instructions');
+      expect(details()).toHaveTextContent('+50 instructions (+25%) since bbbbbbb');
+    });
+
+    it('moves to the ends, stops there, and closes with Escape or the button', async () => {
+      fetchHistory.mockResolvedValue(history);
+      render(<App />);
+      await screen.findByRole('region', { name: 'CPU instructions' });
+
+      fireEvent.keyDown(chart(), { key: 'End' });
+      expect(details()).toHaveTextContent(sha('c'));
+      fireEvent.keyDown(chart(), { key: 'ArrowRight' });
+      expect(details()).toHaveTextContent(sha('c'));
+      fireEvent.keyDown(chart(), { key: 'Home' });
+      expect(details()).toHaveTextContent(sha('a'));
+      fireEvent.keyDown(chart(), { key: 'Escape' });
+      expect(screen.queryByRole('status', { name: 'CPU instructions details' })).not.toBeInTheDocument();
+
+      fireEvent.keyDown(chart(), { key: 'ArrowLeft' });
+      expect(details()).toHaveTextContent(sha('c'));
+      fireEvent.click(within(details()).getByRole('button', { name: 'Close details' }));
+      expect(screen.queryByRole('status', { name: 'CPU instructions details' })).not.toBeInTheDocument();
+    });
+
+    it('mentions a gap before the point and compares with the older value', async () => {
+      fetchHistory.mockResolvedValue(history);
+      render(<App />);
+      await screen.findByRole('region', { name: 'CPU instructions' });
+      fireEvent.click(screen.getByRole('checkbox', { name: 'burn' }));
+
+      fireEvent.keyDown(chart(), { key: 'End' });
+
+      expect(details()).toHaveTextContent('+300 instructions (+300%) since aaaaaaa');
+      expect(details()).toHaveTextContent('The previous value is older: 1 snapshot in between did not measure it.');
+    });
+
+    it('names the functions that moved the sum when all functions are selected', async () => {
+      fetchHistory.mockResolvedValue(history);
+      render(<App />);
+      await screen.findByRole('region', { name: 'CPU instructions' });
+
+      fireEvent.keyDown(chart(), { key: 'End' });
+
+      // 100 -> 200 -> 650: burn comes back with 400 and mint adds 50.
+      expect(details()).toHaveTextContent('Sum of all functions. Moved most by: burn +400, mint +50');
+    });
+
+    it('shows the values of the % change view together with the step change', async () => {
+      fetchHistory.mockResolvedValue(history);
+      render(<App />);
+      await screen.findByRole('region', { name: 'CPU instructions' });
+      fireEvent.click(screen.getByRole('checkbox', { name: 'mint' }));
+      fireEvent.click(screen.getByRole('button', { name: '% change' }));
+
+      fireEvent.keyDown(chart(), { key: 'End' });
+
+      expect(details()).toHaveTextContent('+25% since bbbbbbb, the chart\'s base');
+      expect(details()).toHaveTextContent('250 instructions');
+      expect(details()).toHaveTextContent('+50 instructions (+25%) since bbbbbbb');
+    });
+  });
 });

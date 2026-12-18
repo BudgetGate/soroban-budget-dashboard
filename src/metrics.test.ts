@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { Snapshot, SnapshotFunction } from './api';
-import { compareFunctionNames, comparisonRows, functionChanges, functionHistory, functionKey, functionSummaries, groupFunctionSummaries, hasCpuRegression, METRIC_KEYS, metricValue, OTHER_KEY, STACK_NAMED, stackedSeries, toChartPoints, topMovers, toRelativePoints } from './metrics';
+import { compareFunctionNames, comparisonRows, functionChanges, functionHistory, functionKey, functionSummaries, groupFunctionSummaries, hasCpuRegression, METRIC_KEYS, metricValue, OTHER_KEY, STACK_NAMED, stackedSeries, toChartPoints, topMovers, toRelativePoints, percentChange, pointDetails } from './metrics';
 import type { ChartPoint, FunctionRow, MetricKey } from './metrics';
 
 function fn(name: string, overrides: Partial<SnapshotFunction> = {}): SnapshotFunction {
@@ -499,5 +499,113 @@ describe('stackedSeries', () => {
 
   it('is empty for an empty history', () => {
     expect(stackedSeries([], 'cpu_instructions', false)).toEqual({ parts: [], rows: [], grouped: [] });
+  });
+});
+
+describe('percentChange', () => {
+  it.each([
+    { before: 100, value: 150, want: 50 },
+    { before: 200, value: 100, want: -50 },
+    { before: 0, value: 5, want: null },
+    { before: null, value: 5, want: null },
+    { before: 5, value: null, want: null },
+    { before: 5, value: 5, want: 0 },
+  ])('$before to $value is $want', ({ before, value, want }) => {
+    expect(percentChange(before, value)).toBe(want);
+  });
+});
+
+describe('pointDetails', () => {
+  const cpu = (key = 'cpu_instructions', scope = 'all') => [{ key, metric: 'cpu_instructions' as MetricKey, scope }];
+
+  it('gives the value, the change and the percentage since the previous measurement', () => {
+    const [first, second] = pointDetails([
+      snapshotAt('aaaaaaa1111', [fn('mint', { cpu_instructions: 200 })]),
+      snapshotAt('bbbbbbb2222', [fn('mint', { cpu_instructions: 250 })]),
+    ], cpu('cpu', 'mint'));
+    expect(first).toMatchObject({ commit: 'aaaaaaa1111', generatedAt: '2026-10-27T12:00:00Z' });
+    expect(first.changes.cpu).toMatchObject({ value: 200, previous: null, change: null, changePct: null });
+    expect(second.commit).toBe('bbbbbbb2222');
+    expect(second.changes.cpu).toMatchObject({ value: 250, change: 50, changePct: 25, previous: { value: 200, commit: 'aaaaaaa1111', snapshotsBack: 1 } });
+  });
+
+  it('compares across a gap and says how far back the previous value is', () => {
+    const details = pointDetails([
+      snapshotAt('aaaaaaa1', [fn('mint', { cpu_instructions: 100 })]),
+      snapshotAt('bbbbbbb2', [fn('burn')]),
+      snapshotAt('ccccccc3', [fn('burn')]),
+      snapshotAt('ddddddd4', [fn('mint', { cpu_instructions: 300 })]),
+    ], cpu('cpu', 'mint'));
+    expect(details[1].changes.cpu).toMatchObject({ value: null, change: null });
+    expect(details[3].changes.cpu).toMatchObject({ value: 300, change: 200, changePct: 200, previous: { value: 100, commit: 'aaaaaaa1', snapshotsBack: 3 } });
+  });
+
+  it('gives no percentage for a change from 0, but still the absolute change', () => {
+    const [, second] = pointDetails([
+      snapshotAt('aaaaaaa1', [fn('mint', { write_bytes: 0 })]),
+      snapshotAt('bbbbbbb2', [fn('mint', { write_bytes: 80 })]),
+    ], [{ key: 'w', metric: 'write_bytes', scope: 'mint' }]);
+    expect(second.changes.w).toMatchObject({ value: 80, change: 80, changePct: null });
+  });
+
+  it('gives no change and no percentage from or to an unknown value, and never turns it into 0', () => {
+    const specs = [{ key: 'r', metric: 'read_entries' as MetricKey, scope: 'mint' }];
+    const [, afterUnknown, unknownNow] = pointDetails([
+      snapshotAt('aaaaaaa1', [fn('mint', { read_entries: null })]),
+      snapshotAt('bbbbbbb2', [fn('mint', { read_entries: 4 })]),
+      snapshotAt('ccccccc3', [fn('mint', { read_entries: undefined })]),
+    ], specs);
+    expect(afterUnknown.changes.r).toMatchObject({ value: 4, change: null, changePct: null, previous: { value: null } });
+    expect(unknownNow.changes.r).toMatchObject({ value: null, change: null, changePct: null });
+  });
+
+  it('names the functions that moved the sum most, largest first, at most three', () => {
+    const [, second] = pointDetails([
+      snapshotAt('aaaaaaa1', [fn('a', { cpu_instructions: 100 }), fn('b', { cpu_instructions: 100 }), fn('c', { cpu_instructions: 100 }), fn('d', { cpu_instructions: 100 }), fn('e', { cpu_instructions: 100 })]),
+      snapshotAt('bbbbbbb2', [fn('a', { cpu_instructions: 110 }), fn('b', { cpu_instructions: 400 }), fn('c', { cpu_instructions: 50 }), fn('d', { cpu_instructions: 100 }), fn('f', { cpu_instructions: 120 })]),
+    ], cpu());
+    // a +10, b +300, c -50, d 0, e -100 (removed), f +120 (added): the largest three by size.
+    expect(second.changes.cpu_instructions.contributors).toEqual([
+      { name: 'b', change: 300 },
+      { name: 'f', change: 120 },
+      { name: 'e', change: -100 },
+    ]);
+  });
+
+  it('has no contributors for one function or when the sum is unknown', () => {
+    const [, one] = pointDetails([snapshotAt('a', [fn('mint')]), snapshotAt('b', [fn('mint', { cpu_instructions: 900 })])], cpu('cpu', 'mint'));
+    expect(one.changes.cpu.contributors).toEqual([]);
+    const [, partial] = pointDetails([snapshotAt('a', [fn('x'), fn('y')]), snapshotAt('b', [fn('x'), fn('y', { read_entries: null })])], [{ key: 'r', metric: 'read_entries', scope: 'all' }]);
+    expect(partial.changes.r.contributors).toEqual([]);
+  });
+
+  // The tooltip and the tables must say the same thing about the same change.
+  it('agrees with functionHistory on every change, across gaps, zeros and unknown values', () => {
+    const history = [
+      snapshotAt('a000000', [fn('mint', { cpu_instructions: 0, read_entries: null, write_bytes: 10 })]),
+      snapshotAt('b000000', [fn('mint', { cpu_instructions: 50, read_entries: 4, write_bytes: 12 })]),
+      snapshotAt('c000000', [fn('burn')]),
+      snapshotAt('d000000', [fn('mint', { cpu_instructions: 75, read_entries: 5, write_bytes: 0 })]),
+      snapshotAt('e000000', [fn('mint', { cpu_instructions: 75, read_entries: undefined, write_bytes: 9 }), fn('mint', { cpu_instructions: 1 })]),
+      snapshotAt('f000000', [fn('mint', { cpu_instructions: 80, read_entries: 6, write_bytes: 9 })]),
+    ];
+    const specs = METRIC_KEYS.map(metric => ({ key: metric, metric, scope: 'mint' }));
+    const details = pointDetails(history, specs);
+    const rows = functionHistory(history, 'mint');
+    rows.forEach((row, i) => {
+      for (const key of METRIC_KEYS) {
+        expect(details[i].changes[key].changePct, `${row.commit} ${key}`).toBe(row.changePct[key]);
+        expect(details[i].changes[key].value, `${row.commit} ${key}`).toBe(row.values[key]);
+      }
+    });
+  });
+
+  it('stays quick with 200 snapshots of 40 functions', () => {
+    const names = Array.from({ length: 40 }, (_, i) => `fn${i}`);
+    const history = Array.from({ length: 200 }, (_, i) => snapshotAt(`${i}`.padStart(7, '0'), names.map((n, j) => fn(n, { cpu_instructions: 100 + i * j }))));
+    const started = performance.now();
+    const details = pointDetails(history, METRIC_KEYS.map(metric => ({ key: metric, metric, scope: 'all' })));
+    expect(details).toHaveLength(200);
+    expect(performance.now() - started).toBeLessThan(1000);
   });
 });
