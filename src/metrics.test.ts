@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { Snapshot, SnapshotFunction } from './api';
-import { compareFunctionNames, comparisonRows, functionChanges, functionHistory, functionKey, functionSummaries, groupFunctionSummaries, hasCpuRegression, METRIC_KEYS, metricValue, OTHER_KEY, STACK_NAMED, stackedSeries, toChartPoints, topMovers, toRelativePoints } from './metrics';
+import { compareFunctionNames, comparisonRows, functionChanges, functionHistory, functionKey, functionSummaries, groupFunctionSummaries, hasCpuRegression, heatMapRows, METRIC_KEYS, metricValue, OTHER_KEY, STACK_NAMED, stackedSeries, toChartPoints, topMovers, toRelativePoints } from './metrics';
 import type { ChartPoint, FunctionRow, MetricKey } from './metrics';
 
 function fn(name: string, overrides: Partial<SnapshotFunction> = {}): SnapshotFunction {
@@ -499,5 +499,41 @@ describe('stackedSeries', () => {
 
   it('is empty for an empty history', () => {
     expect(stackedSeries([], 'cpu_instructions', false)).toEqual({ parts: [], rows: [], grouped: [] });
+  });
+});
+
+describe('heatMapRows', () => {
+  it('gives each function a cell per snapshot, telling absent, unknown, first and changed apart', () => {
+    const rows = heatMapRows([
+      snapshotAt('aaaaaaa111', [fn('bump', { cpu_instructions: 100 }), fn('mint', { cpu_instructions: 0 })]),
+      snapshotAt('bbbbbbb222', [fn('bump', { cpu_instructions: 100 }), fn('mint', { cpu_instructions: 50 })]),
+      snapshotAt('ccccccc333', [fn('mint', { cpu_instructions: 60 })]),
+      snapshotAt('ddddddd444', [fn('bump', { cpu_instructions: 130 }), fn('mint'), fn('mint')]),
+    ], ['bump', 'mint'], 'cpu_instructions');
+
+    expect(rows.map(r => r.name)).toEqual(['bump', 'mint']);
+    expect(rows[0].cells).toEqual([
+      { kind: 'first', value: 100, changePct: null },
+      { kind: 'change', value: 100, changePct: 0 },
+      { kind: 'absent', value: null, changePct: null },
+      // Measured from the previous measurement, across the snapshot without bump.
+      { kind: 'change', value: 130, changePct: 30 },
+    ]);
+    expect(rows[1].cells.map(c => c.kind)).toEqual([
+      'first',
+      // The value before was 0: no change can be measured from it.
+      'first',
+      'change',
+      // A repeated name has no known value.
+      'unknown',
+    ]);
+  });
+
+  it('marks a value core did not record as unknown, not 0', () => {
+    const rows = heatMapRows([
+      snapshotAt('aaaaaaa111', [fn('bump', { read_entries: 3 })]),
+      snapshotAt('bbbbbbb222', [fn('bump', { read_entries: null })]),
+    ], ['bump'], 'read_entries');
+    expect(rows[0].cells[1]).toEqual({ kind: 'unknown', value: null, changePct: null });
   });
 });

@@ -11,6 +11,7 @@ import MetricChart from '../components/MetricChart';
 import FunctionPicker from '../components/FunctionPicker';
 import StackedChart from '../components/StackedChart';
 import { FunctionHistoryTable, FunctionsTable } from '../components/FunctionTables';
+import HeatMap from '../components/HeatMap';
 import { EmptyScreen, ErrorScreen, LoadingScreen, RateLimitedScreen } from '../components/StateScreens';
 import StatusCards from '../components/StatusCards';
 import TelemetryGuide from '../components/TelemetryGuide';
@@ -106,6 +107,7 @@ function HistoryView({ history, fetchInfo, isSample, selection, onSelectionChang
   const shownData = relativeData ? relativeData.points : chartData;
   const bases = relativeData?.bases;
   const summaries = useMemo(() => functionSummaries(snapshots), [snapshots]);
+  const functionNames = useMemo(() => summaries.map(s => s.name), [summaries]);
   // One history table per selected function: the charts' numbers as text.
   const selectedHistories = useMemo(
     () => selection.map(name => ({ name, rows: functionHistory(snapshots, name) })),
@@ -305,6 +307,17 @@ function HistoryView({ history, fetchInfo, isSample, selection, onSelectionChang
             ))
           )}
         </ErrorBoundary>
+        {selectedFunction === 'all' && snapshots.length > 1 && (
+          <ErrorBoundary level="section" sectionName="Heat map" resetKey={history}>
+            <HeatMap
+              snapshots={snapshots}
+              names={functionNames}
+              startIndex={visibleRange.startIndex}
+              endIndex={visibleRange.endIndex}
+              onSelect={onSelect}
+            />
+          </ErrorBoundary>
+        )}
       </div>
     </div>
   );

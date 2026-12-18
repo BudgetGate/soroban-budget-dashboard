@@ -1,6 +1,6 @@
 import { cloneElement, isValidElement } from 'react';
 import type { ComponentProps } from 'react';
-import { render, screen, fireEvent, within, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, within, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import App from './App';
@@ -428,7 +428,7 @@ describe('Dashboard App UI Component', () => {
       fireEvent.change(picker, { target: { value: name } });
       fireEvent.keyDown(picker, { key: 'Enter' });
     };
-    const chartTitles = () => screen.getAllByRole('region').map(r => r.getAttribute('aria-label')).filter(n => !/^(History of|History range|Functions|Function changes|Top movers|Trend alerts)/.test(n ?? ''));
+    const chartTitles = () => screen.getAllByRole('region').map(r => r.getAttribute('aria-label')).filter(n => !/^(History of|History range|Functions|Function changes|Top movers|Trend alerts|Heat map)/.test(n ?? ''));
 
     it('draws one chart per metric with the selected functions, and a history table for each', async () => {
       fetchHistory.mockResolvedValue(history);
@@ -967,5 +967,127 @@ describe('Dashboard App UI Component', () => {
       const changes = await screen.findByRole('region', { name: 'Function changes' });
       expect(within(changes).getByText('No functions were added or removed across the recorded commits.')).toBeInTheDocument();
     });
+  });
+});
+
+describe('heat map', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.localStorage.clear();
+  });
+
+  const heatHistory: SnapshotHistory = {
+    snapshots: [
+      snapshot('aaaaaaa', [fn('bump', 100), fn('greet', 50)]),
+      snapshot('bbbbbbb', [fn('bump', 150), fn('greet', 50)]),
+      snapshot('ccccccc', [fn('bump', 150), fn('bump', 160), fn('greet', 45)]),
+      snapshot('ddddddd', [fn('greet', 45)]),
+    ],
+  };
+  const grid = () => screen.getByRole('grid', { name: 'CPU instructions change by function and commit' });
+
+  it('shows functions by commits, telling a change, no change, unknown and absent apart', async () => {
+    fetchHistory.mockResolvedValue(heatHistory);
+    render(<App />);
+    await screen.findByRole('region', { name: 'Heat map' });
+
+    expect(within(grid()).getAllByRole('rowheader').map(h => h.textContent)).toEqual(['greet', 'bump']);
+    expect(within(grid()).getAllByRole('columnheader').map(h => h.textContent)).toEqual(['Function', 'aaaaaaa', 'bbbbbbb', 'ccccccc', 'ddddddd']);
+    const bump = within(grid()).getAllByRole('row')[2];
+    expect(within(bump).getAllByRole('gridcell').map(c => c.getAttribute('aria-label'))).toEqual([
+      'aaaaaaa: 100, no earlier value to compare',
+      'bbbbbbb: 150, +50% since the previous measurement',
+      'ccccccc: not reported',
+      'ddddddd: not in this snapshot',
+    ]);
+    const greet = within(grid()).getAllByRole('row')[1];
+    expect(within(greet).getAllByRole('gridcell')[1]).toHaveAccessibleName('bbbbbbb: 50, no change since the previous measurement');
+    expect(within(greet).getAllByRole('gridcell')[2]).toHaveAccessibleName('ccccccc: 45, -10% since the previous measurement');
+    // The glyphs differ, so colour is not the only carrier.
+    expect(within(bump).getAllByRole('gridcell').map(c => c.textContent)).toEqual(['○', '▲', '?', '·']);
+    expect(within(greet).getAllByRole('gridcell')[1].textContent).toBe('');
+    expect(screen.getByRole('list', { name: 'Heat map key' })).toHaveTextContent('not reported');
+  });
+
+  it('moves with the arrow keys, reads the cell out, and opens the history with Enter', async () => {
+    fetchHistory.mockResolvedValue(heatHistory);
+    render(<App />);
+    await screen.findByRole('region', { name: 'Heat map' });
+
+    // One cell takes focus: the newest commit of the first function.
+    const focusable = within(grid()).getAllByRole('gridcell').filter(c => c.tabIndex === 0);
+    expect(focusable).toHaveLength(1);
+    expect(focusable[0]).toHaveAccessibleName('ddddddd: 45, no change since the previous measurement');
+
+    act(() => focusable[0].focus());
+    fireEvent.keyDown(focusable[0], { key: 'ArrowDown' });
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowLeft' });
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowLeft' });
+    expect(document.activeElement).toHaveAccessibleName('bbbbbbb: 150, +50% since the previous measurement');
+    expect(screen.getByRole('status', { name: 'Selected cell' })).toHaveTextContent('bump at bbbbbbb');
+    expect(screen.getByRole('status', { name: 'Selected cell' })).toHaveTextContent('CPU instructions 150, +50% since the previous measurement');
+    expect(within(grid()).getAllByRole('gridcell').filter(c => c.tabIndex === 0)).toEqual([document.activeElement]);
+
+    fireEvent.keyDown(document.activeElement!, { key: 'Enter' });
+    expect(await screen.findByRole('region', { name: 'History of bump' })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Heat map' })).not.toBeInTheDocument();
+  });
+
+  it('reads a cell out on pointing, and opens the history on a click', async () => {
+    fetchHistory.mockResolvedValue(heatHistory);
+    render(<App />);
+    await screen.findByRole('region', { name: 'Heat map' });
+
+    const cell = within(grid()).getAllByRole('gridcell')[2];
+    fireEvent.mouseOver(cell);
+    expect(screen.getByRole('status', { name: 'Selected cell' })).toHaveTextContent('greet at ccccccc');
+    fireEvent.click(cell);
+    expect(await screen.findByRole('region', { name: 'History of greet' })).toBeInTheDocument();
+  });
+
+  it('follows the chosen metric', async () => {
+    fetchHistory.mockResolvedValue(heatHistory);
+    render(<App />);
+    const section = await screen.findByRole('region', { name: 'Heat map' });
+
+    fireEvent.change(within(section).getByRole('combobox', { name: 'Metric' }), { target: { value: 'write_bytes' } });
+    expect(within(section).getByRole('grid', { name: 'Write bytes change by function and commit' })).toBeInTheDocument();
+  });
+
+  it('shows only the commits in the history range, still measuring each change from the measurement before', async () => {
+    drawCharts.drawn = true;
+    try {
+      fetchHistory.mockResolvedValue(heatHistory);
+      render(<App />);
+      await screen.findByRole('region', { name: 'Heat map' });
+
+      fireEvent.click(screen.getByRole('button', { name: 'Select snapshots 2 to 3' }));
+
+      expect(within(grid()).getAllByRole('columnheader').map(h => h.textContent)).toEqual(['Function', 'bbbbbbb', 'ccccccc']);
+      // bbbbbbb is compared with aaaaaaa, which is outside the range.
+      expect(within(within(grid()).getAllByRole('row')[2]).getAllByRole('gridcell')[0]).toHaveAccessibleName('bbbbbbb: 150, +50% since the previous measurement');
+    } finally {
+      drawCharts.drawn = false;
+    }
+  });
+
+  it('is not shown for a single snapshot', async () => {
+    fetchHistory.mockResolvedValue({ snapshots: [snapshot('aaaaaaa', [fn('bump', 1)])] });
+    render(<App />);
+    await screen.findByText('RESOURCE_TELEMETRY');
+    expect(screen.queryByRole('region', { name: 'Heat map' })).not.toBeInTheDocument();
+  });
+
+  it('draws 50 functions over 200 commits', async () => {
+    const names = Array.from({ length: 50 }, (_, i) => `fn_${i}`);
+    fetchHistory.mockResolvedValue({
+      snapshots: Array.from({ length: 200 }, (_, s) => snapshot(`c${String(s).padStart(6, '0')}`, names.map((name, i) => fn(name, 1000 + i + (s % 7))))),
+    });
+    render(<App />);
+    await screen.findByRole('region', { name: 'Heat map' });
+
+    expect(within(grid()).getAllByRole('rowheader')).toHaveLength(50);
+    expect(within(grid()).getAllByRole('gridcell')).toHaveLength(10_000);
+    expect(within(grid()).getAllByRole('gridcell').filter(c => c.tabIndex === 0)).toHaveLength(1);
   });
 });
