@@ -19,6 +19,7 @@
     "size": "node .github/scripts/bundle-size.mjs",
     "lint": "oxlint",
     "preview": "vite preview",
+    "generate-history": "node scripts/generate-history.ts",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage"
   },

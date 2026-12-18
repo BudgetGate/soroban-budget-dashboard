@@ -4,6 +4,8 @@ import type { SnapshotHistory } from '../api';
 import { comparisonRows, functionHistory, functionKey, functionSummaries, hasCpuRegression, MAX_COMPARED, METRIC_KEYS, toChartPoints, toRelativePoints } from '../metrics';
 import type { MetricKey } from '../metrics';
 import Header from '../components/Header';
+import DownloadHistory from '../components/DownloadHistory';
+import RefreshFailed from '../components/RefreshFailed';
 import ErrorBoundary from '../components/ErrorBoundary';
 import HistoryRange from '../components/HistoryRange';
 import type { IndexRange } from '../components/HistoryRange';
@@ -20,6 +22,8 @@ import FunctionChanges from '../components/FunctionChanges';
 import SingleSnapshotGuide from '../components/SingleSnapshotGuide';
 import { capRuleApplies, findTrends } from '../trends';
 import { clearRecentSources, forgetRecentSource, loadRecentSources, rememberRecentSource } from '../recentSources';
+import { CHART_GUIDE_URL } from '../docsLinks';
+import { notMeasured } from '../historyFile';
 import { useHistory } from '../useHistory';
 import type { FetchInfo, HistoryState } from '../useHistory';
 import type { MetricSeries } from '../components/MetricChart';
@@ -50,7 +54,8 @@ const COMPARE_DASHES = [undefined, '8 4', '2 3', '12 3 2 3', '1 6'];
 interface HistoryViewProps {
   history: SnapshotHistory;
   fetchInfo: FetchInfo | null;
-  isSample: boolean;
+  // '' is the built-in sample data.
+  source: string;
   // No names: all functions (the sum). One name: that function. Several: compared side by side.
   selection: string[];
   onSelectionChange: (selection: string[]) => void;
@@ -60,11 +65,10 @@ interface HistoryViewProps {
   // Charts show percent change since the first visible snapshot instead of absolute values.
   relative: boolean;
   onRelativeChange: (relative: boolean) => void;
-  sourceKey: string;
 }
 
 // The loaded history, which has at least one snapshot.
-function HistoryView({ history, fetchInfo, isSample, selection, onSelectionChange, range, onRangeChange, relative, onRelativeChange, sourceKey }: HistoryViewProps) {
+function HistoryView({ history, fetchInfo, source, selection, onSelectionChange, range, onRangeChange, relative, onRelativeChange }: HistoryViewProps) {
   const { snapshots } = history;
   // A range from another history may not fit this one.
   const visibleRange = useMemo<IndexRange>(
@@ -121,15 +125,19 @@ function HistoryView({ history, fetchInfo, isSample, selection, onSelectionChang
     onSelectionChange(selection.includes(name) ? selection.filter(n => n !== name) : [...selection, name].slice(0, MAX_COMPARED));
   const tableResetKey = useMemo(() => ({ history, selection }), [history, selection]);
 
+  const invented = source ? notMeasured(history) : 'sample';
+
   return (
     <div className="animate-in fade-in slide-in-from-bottom-4 duration-700 ease-out fill-mode-both">
-      {isSample && (
-        <div role="note" aria-label="Sample data" className="glass-panel p-6 mb-8 border border-[#ff0080] bg-[#ff0080]/5 flex items-start gap-4">
+      {invented && (
+        <div role="note" aria-label={invented === 'sample' ? 'Sample data' : 'Generated data'} className="glass-panel p-6 mb-8 border border-[#ff0080] bg-[#ff0080]/5 flex items-start gap-4">
           <FlaskConical className="w-6 h-6 text-[#ff0080] shrink-0" />
           <div>
-            <h2 className="text-sm font-bold text-[#ff0080] tracking-widest uppercase mb-1">Sample data</h2>
+            <h2 className="text-sm font-bold text-[#ff0080] tracking-widest uppercase mb-1">{invented === 'sample' ? 'Sample data' : 'Generated data'}</h2>
             <p className="text-xs text-[#00ff9d]/80 leading-relaxed">
-              These numbers are built-in examples, not measurements of any contract. Enter a data source URL above to load real snapshots.
+              {invented === 'sample'
+                ? 'These numbers are built-in examples, not measurements of any contract. Enter a data source URL above to load real snapshots.'
+                : 'These numbers were made by the test data generator. They are not measurements of any contract.'}
             </p>
           </div>
         </div>
@@ -175,6 +183,9 @@ function HistoryView({ history, fetchInfo, isSample, selection, onSelectionChang
                   ? <>&gt; Comparing: <span className="normal-case">{selection.join(', ')}</span></>
                   : <>&gt; Vector footprint: <span className="normal-case">{selectedFunction}</span></>}
             </p>
+            <a href={CHART_GUIDE_URL} target="_blank" rel="noopener noreferrer" className="inline-block mt-2 text-xs text-[#00ff9d] underline hover:text-white">
+              How to read these charts
+            </a>
           </div>
 
           <FunctionPicker
@@ -246,6 +257,8 @@ function HistoryView({ history, fetchInfo, isSample, selection, onSelectionChang
 
         {snapshots.length > 1 && <HistoryRange data={panorama} range={visibleRange} onChange={onRangeChange} />}
 
+        <DownloadHistory history={history} source={source} selection={{ functions: selection, ...visibleRange }} />
+
         {selectedFunction === null ? (
           comparison.map(c => (
             <ErrorBoundary key={c.key} level="section" sectionName={`${c.title} chart`} resetKey={history}>
@@ -298,7 +311,7 @@ function HistoryView({ history, fetchInfo, isSample, selection, onSelectionChang
           resetKey={tableResetKey}
         >
           {selectedFunction === 'all' ? (
-            <FunctionsTable summaries={summaries} onSelect={onSelect} sourceKey={sourceKey} />
+            <FunctionsTable summaries={summaries} onSelect={onSelect} sourceKey={source || 'sample-data'} />
           ) : (
             selectedHistories.map(h => (
               <FunctionHistoryTable key={h.name} name={h.name} rows={h.rows} onBack={showAllFunctions} />
@@ -311,16 +324,24 @@ function HistoryView({ history, fetchInfo, isSample, selection, onSelectionChang
 }
 
 function Dashboard() {
-  const { source, state, load } = useHistory();
+  const { source, state, refresh, load } = useHistory();
   // Kept here, so the selection survives loading another source.
   const [selection, setSelection] = useState<string[]>([]);
-  // The section of the history the charts show; null is the whole history.
-  const [range, setRange] = useState<IndexRange | null>(null);
+  // The section the charts show and the history it was chosen on. Any other history, from another
+  // source or a refresh that brought new data, is shown whole.
+  const [range, setRange] = useState<{ history: SnapshotHistory; section: IndexRange | null } | null>(null);
   // Kept across functions and sources.
   const [relative, setRelative] = useState(false);
 
-  // Loading a source, or the same one again, shows the whole history.
-  const applySource = useCallback((next: string) => { setRange(null); load(next); }, [load]);
+  const history = state.status === 'ready' ? state.history : null;
+  const changeRange = useCallback(
+    (section: IndexRange | null) => { if (history) setRange({ history, section }); },
+    [history]
+  );
+  const applySource = useCallback((next: string) => {
+    if (next !== source) setRange(null);
+    load(next);
+  }, [source, load]);
 
   // Sources that loaded, kept in this browser only. A source is remembered once it loads.
   const [recentSources, setRecentSources] = useState<string[]>(() => loadRecentSources());
@@ -343,12 +364,11 @@ function Dashboard() {
         <HistoryView
           history={current.history}
           fetchInfo={current.fetchInfo}
-          isSample={!source}
+          source={source}
           selection={selection}
           onSelectionChange={setSelection}
-          sourceKey={source || 'sample-data'}
-          range={range}
-          onRangeChange={setRange}
+          range={range?.history === current.history ? range.section : null}
+          onRangeChange={changeRange}
           relative={relative}
           onRelativeChange={setRelative}
         />
@@ -358,9 +378,10 @@ function Dashboard() {
 
   return (
     <div className="min-h-screen p-4 md:p-8 relative z-10 selection:bg-[#00ff9d] selection:text-black">
-      <Header onApplySource={applySource} recentSources={recentSources} onRemoveRecent={removeRecent} onClearRecent={clearRecent} />
+      <Header onApplySource={applySource} recentSources={recentSources} onRemoveRecent={removeRecent} onClearRecent={clearRecent} refreshing={refresh?.status === 'refreshing'} />
 
       <main className="max-w-7xl mx-auto space-y-8 relative z-10 font-mono">
+        {refresh?.status === 'failed' && <RefreshFailed refresh={refresh} />}
         {content(state)}
       </main>
     </div>

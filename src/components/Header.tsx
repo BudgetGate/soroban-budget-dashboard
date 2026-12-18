@@ -6,9 +6,10 @@ interface HeaderProps {
   recentSources: string[];
   onRemoveRecent: (url: string) => void;
   onClearRecent: () => void;
+  refreshing: boolean;
 }
 
-function Header({ onApplySource, recentSources, onRemoveRecent, onClearRecent }: HeaderProps) {
+function Header({ onApplySource, recentSources, onRemoveRecent, onClearRecent, refreshing }: HeaderProps) {
   return (
     <header className="mb-10 flex flex-col md:flex-row items-start md:items-center justify-between pb-6 gap-6 glass-panel p-6 relative">
       <div className="flex items-center gap-4 relative z-10 min-w-0 max-w-full md:shrink-0">
@@ -32,7 +33,7 @@ function Header({ onApplySource, recentSources, onRemoveRecent, onClearRecent }:
           READ DOCS
         </a>
 
-        <SourceForm onApply={onApplySource} recentSources={recentSources} onRemoveRecent={onRemoveRecent} onClearRecent={onClearRecent} />
+        <SourceForm onApply={onApplySource} recentSources={recentSources} onRemoveRecent={onRemoveRecent} onClearRecent={onClearRecent} refreshing={refreshing} />
       </div>
     </header>
   );

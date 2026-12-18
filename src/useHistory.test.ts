@@ -82,9 +82,60 @@ describe('useHistory', () => {
     await act(async () => requests[0].resolve(historyOf('old')));
 
     act(() => result.current.load(''));
-    expect(result.current.state).toEqual({ status: 'loading' });
+    expect(result.current.state).toMatchObject({ status: 'ready', history: historyOf('old') });
+    expect(result.current.refresh).toEqual({ status: 'refreshing' });
     await act(async () => requests[1].resolve(historyOf('new')));
     expect(result.current.state).toMatchObject({ status: 'ready', history: historyOf('new') });
+    expect(result.current.refresh).toBeNull();
+  });
+
+  it.each([failure, rateLimit])('keeps the loaded history when a refresh fails: $message', async error => {
+    const requests = controlledFetches();
+    const { result } = renderHook(() => useHistory());
+    await act(async () => requests[0].resolve(historyOf('old')));
+
+    act(() => result.current.load(''));
+    await act(async () => requests[1].reject(error));
+    expect(result.current.state).toMatchObject({ status: 'ready', history: historyOf('old') });
+    expect(result.current.refresh).toEqual({ status: 'failed', error, failedAt: expect.any(Date), loadedAt: expect.any(Date) });
+
+    // A second try starts from the same old data.
+    act(() => result.current.load(''));
+    expect(result.current.state).toMatchObject({ status: 'ready', history: historyOf('old') });
+    expect(result.current.refresh).toEqual({ status: 'refreshing' });
+    await act(async () => requests[2].resolve(historyOf('new')));
+    expect(result.current.state).toMatchObject({ status: 'ready', history: historyOf('new') });
+    expect(result.current.refresh).toBeNull();
+  });
+
+  it('never shows the old history for another source, also when that one fails', async () => {
+    const requests = controlledFetches();
+    const { result } = renderHook(() => useHistory());
+    await act(async () => requests[0].resolve(historyOf('old')));
+
+    act(() => result.current.load('https://example.test/b.json'));
+    expect(result.current.state).toEqual({ status: 'loading' });
+    expect(result.current.refresh).toBeNull();
+    await act(async () => requests[1].reject(failure));
+    expect(result.current.state).toEqual({ status: 'failed', error: failure });
+    expect(result.current.refresh).toBeNull();
+
+    // Nor when the first source is asked for again: its history was dropped.
+    act(() => result.current.load(''));
+    expect(result.current.state).toEqual({ status: 'loading' });
+  });
+
+  it('shows a refresh that finds an empty history as empty', async () => {
+    const requests = controlledFetches();
+    const { result } = renderHook(() => useHistory());
+    await act(async () => requests[0].resolve(historyOf('old')));
+    act(() => result.current.load(''));
+    await act(async () => requests[1].resolve({ snapshots: [] }));
+    expect(result.current.state).toEqual({ status: 'empty' });
+
+    act(() => result.current.load(''));
+    await act(async () => requests[2].reject(failure));
+    expect(result.current.state).toEqual({ status: 'failed', error: failure });
   });
 
   it('ignores an old answer that arrives before the newer one', async () => {

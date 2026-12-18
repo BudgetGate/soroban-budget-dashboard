@@ -3,6 +3,7 @@ import { TrendingUp, CheckCircle2 } from 'lucide-react';
 import { CAP_HORIZON_COMMITS, CAP_WARNING_PCT, CAP_WINDOW, CREEP_RISES, CREEP_TOTAL_PCT } from '../trends';
 import type { CapTrend, CreepTrend, Trend } from '../trends';
 import type { MetricKey } from '../metrics';
+import { ALERT_GUIDE_URL } from '../docsLinks';
 
 const METRIC_LABELS: Record<MetricKey, string> = {
   cpu_instructions: 'CPU instructions',
@@ -90,6 +91,9 @@ function TrendAlerts({ trends, capRuleApplies, snapshotCount, onSelect }: TrendA
         Rules: a line through the share of network cap over the last {CAP_WINDOW} measurements, alerting when it reaches {CAP_WARNING_PCT}% within {CAP_HORIZON_COMMITS} commits; creep is a metric that rose in each of the last {CREEP_RISES} measurements and by {CREEP_TOTAL_PCT}% or more in total.
         {hasComparison && !capRuleApplies && ` The cap rule needs ${CAP_WINDOW} measurements with a network-cap figure, which no function has here.`}
       </p>
+      <a href={ALERT_GUIDE_URL} target="_blank" rel="noopener noreferrer" className="inline-block mt-2 text-xs text-[#00ff9d] underline hover:text-white">
+        What an alert means and what to do
+      </a>
     </section>
   );
 }

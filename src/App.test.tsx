@@ -267,6 +267,118 @@ describe('Dashboard App UI Component', () => {
       expect(status).toHaveTextContent(`Refreshing before ${freshUntil.toLocaleTimeString()} reuses this copy`);
       expect(api.githubFetchInfo).toHaveBeenCalledWith('github://o/r/budgetgate-history/history.json');
     });
+
+    const url = 'https://example.test/history.json';
+    const two = (last: number): SnapshotHistory => ({
+      snapshots: [snapshot('aaaaaaa', [fn('mint', 100), fn('burn', 5)]), snapshot('bbbbbbb', [fn('mint', last), fn('burn', 5)])],
+    });
+
+    // Loads the URL, opens mint's history and starts a refresh that the test answers itself.
+    async function refreshWithMintOpen() {
+      fetchHistory.mockResolvedValue(two(101));
+      render(<App />);
+      await screen.findByText('RESOURCE_TELEMETRY');
+      applyUrl(url);
+      fireEvent.click(await screen.findByRole('checkbox', { name: 'mint' }));
+      expect(screen.queryByRole('note', { name: 'Sample data' })).not.toBeInTheDocument();
+      const page = screen.getByText('RESOURCE_TELEMETRY');
+
+      const answer = {} as { resolve: (history: SnapshotHistory) => void; reject: (error: Error) => void };
+      fetchHistory.mockReturnValue(new Promise((resolve, reject) => { Object.assign(answer, { resolve, reject }); }));
+      applyUrl(url);
+      expect(screen.getByRole('status', { name: 'Refresh' })).toHaveTextContent('Refreshing...');
+      expect(screen.queryByText(/Establishing connection/)).not.toBeInTheDocument();
+      // The same element, not a new one: the page was not rebuilt, so it keeps its scroll position.
+      expect(screen.getByText('RESOURCE_TELEMETRY')).toBe(page);
+      return { answer, page };
+    }
+
+    it('keeps the page and the selected function during a refresh, then shows the new data', async () => {
+      const { answer, page } = await refreshWithMintOpen();
+      answer.resolve(two(104));
+
+      await waitFor(() => expect(screen.getByRole('table')).toHaveTextContent('104'));
+      expect(screen.getByRole('checkbox', { name: 'mint' })).toBeChecked();
+      expect(screen.getByRole('status', { name: 'Refresh' })).toBeEmptyDOMElement();
+      expect(screen.getByText('RESOURCE_TELEMETRY')).toBe(page);
+    });
+
+    it('keeps the old data when a refresh fails, with the reason and its time', async () => {
+      const { answer, page } = await refreshWithMintOpen();
+      answer.reject(new Error('Failed to fetch history: HTTP 500'));
+
+      const alert = await screen.findByRole('alert', { name: 'Refresh failed' });
+      expect(alert).toHaveTextContent('Failed to fetch history: HTTP 500');
+      expect(alert).toHaveTextContent(/This is still the data loaded at .*\d/);
+      expect(screen.getByText('RESOURCE_TELEMETRY')).toBe(page);
+      expect(screen.getByRole('checkbox', { name: 'mint' })).toBeChecked();
+      expect(screen.getByRole('table')).toHaveTextContent('101');
+      expect(screen.queryByText('CRITICAL SYSTEM ERROR')).not.toBeInTheDocument();
+    });
+
+    it('drops the old data at once when the source changes', async () => {
+      await refreshWithMintOpen();
+      fetchHistory.mockRejectedValue(new Error('gone'));
+      applyUrl('https://example.test/other.json');
+
+      expect(screen.queryByText('RESOURCE_TELEMETRY')).not.toBeInTheDocument();
+      expect(screen.getByText(/Establishing connection/)).toBeInTheDocument();
+      expect(await screen.findByText('CRITICAL SYSTEM ERROR')).toBeInTheDocument();
+      expect(screen.queryByRole('alert', { name: 'Refresh failed' })).not.toBeInTheDocument();
+    });
+  });
+
+  describe('download', () => {
+    it('saves the whole history or the shown functions', async () => {
+      const blobs: Blob[] = [];
+      const names: string[] = [];
+      URL.createObjectURL = vi.fn((blob: Blob) => { blobs.push(blob); return 'blob:x'; });
+      const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+        names.push(this.download);
+      });
+      fetchHistory.mockResolvedValue({ snapshots: [snapshot('aaaaaaa', [fn('mint', 100), fn('burn', 5)])] });
+      render(<App />);
+      const panel = within(await screen.findByRole('group', { name: 'Download' }));
+
+      expect(panel.getByRole('button', { name: 'Only what is shown' })).toBeDisabled();
+      fireEvent.click(panel.getByRole('button', { name: 'Whole history' }));
+      fireEvent.click(screen.getByRole('checkbox', { name: 'mint' }));
+      fireEvent.click(panel.getByRole('button', { name: 'Only what is shown' }));
+      click.mockRestore();
+
+      expect(names).toEqual([
+        expect.stringMatching(/^sample-data-\d{4}-\d\d-\d\d-history\.json$/),
+        expect.stringMatching(/^sample-data-\d{4}-\d\d-\d\d-history-part\.json$/),
+      ]);
+      const [whole, part] = await Promise.all(blobs.map(async blob => JSON.parse(await blob.text())));
+      expect(whole.dashboard_note.not_measured).toBe('sample');
+      expect(whole.snapshots[0].functions).toHaveLength(2);
+      expect(part.dashboard_note).toMatchObject({ not_measured: 'sample', part: { functions: ['mint'] } });
+      expect(part.snapshots[0].functions.map((f: SnapshotFunction) => f.name)).toEqual(['mint']);
+    });
+
+    it.each([
+      { kind: 'sample', label: 'Sample data' },
+      { kind: 'generated', label: 'Generated data' },
+    ])('labels a loaded file that is marked as $kind', async ({ kind, label }) => {
+      fetchHistory.mockResolvedValue({ snapshots: [snapshot('aaaaaaa', [fn('mint', 100)])] });
+      render(<App />);
+      await screen.findByText('RESOURCE_TELEMETRY');
+      fetchHistory.mockResolvedValue({ dashboard_note: { not_measured: kind }, snapshots: [snapshot('bbbbbbb', [fn('mint', 100)])] });
+      fireEvent.change(screen.getByPlaceholderText('DATASOURCE_URL'), { target: { value: 'https://example.test/h.json' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Refresh Data' }));
+
+      await screen.findAllByText('bbbbbbb');
+      expect(screen.getByRole('note', { name: label })).toHaveTextContent('not measurements of any contract');
+    });
+  });
+
+  it('links the alerts and the charts to the guide', async () => {
+    fetchHistory.mockResolvedValue({ snapshots: [snapshot('aaaaaaa', [fn('mint', 100)])] });
+    render(<App />);
+    const guide = 'https://budgetgate.github.io/docs/dashboard/reading-charts';
+    expect(await screen.findByRole('link', { name: 'How to read these charts' })).toHaveAttribute('href', guide);
+    expect(screen.getByRole('link', { name: 'What an alert means and what to do' })).toHaveAttribute('href', `${guide}#trend-alerts`);
   });
 
   describe('trend alerts', () => {

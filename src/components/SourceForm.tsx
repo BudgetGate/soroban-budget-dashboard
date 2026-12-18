@@ -8,10 +8,12 @@ interface SourceFormProps {
   recentSources: string[];
   onRemoveRecent: (url: string) => void;
   onClearRecent: () => void;
+  // The data on the page is being loaded again.
+  refreshing: boolean;
 }
 
 // Keeps the URL being typed to itself, so typing re-renders nothing but this form.
-function SourceForm({ onApply, recentSources, onRemoveRecent, onClearRecent }: SourceFormProps) {
+function SourceForm({ onApply, recentSources, onRemoveRecent, onClearRecent, refreshing }: SourceFormProps) {
   const [url, setUrl] = useState('');
   const [recentOpen, setRecentOpen] = useState(false);
   const [activeRecent, setActiveRecent] = useState(-1);
@@ -91,9 +93,13 @@ function SourceForm({ onApply, recentSources, onRemoveRecent, onClearRecent }: S
           className="glass-button px-4 py-3 flex items-center justify-center font-medium border-l border-[#00ff9d]/40"
           aria-label="Refresh Data"
         >
-          <RefreshCw className="w-4 h-4" />
+          <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />
         </button>
       </div>
+      {/* Out of the flow, so the page does not move when a refresh starts or ends. */}
+      <p role="status" aria-label="Refresh" className="absolute right-0 top-full mt-1 text-[10px] uppercase text-[#00ff9d]/70">
+        {refreshing && 'Refreshing...'}
+      </p>
       {recentListOpen && (
         <div className="absolute left-0 right-0 mt-2 z-50 border border-[#00ff9d]/40 p-2 font-mono shadow-[0_0_20px_rgba(0,255,157,0.15)]" style={{ backgroundColor: '#030303' }}>
           <div className="flex items-center justify-between gap-2 px-2 py-1">

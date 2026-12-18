@@ -19,6 +19,21 @@
 
 CI runs lint, the tests with coverage, the build and the size check, in that order, on every pull request to `main`. Vercel builds a preview of each pull request.
 
+## Test histories
+
+`npm run generate-history` writes a history with invented numbers, for trying a change with long or untidy data:
+
+```bash
+npm run generate-history -- --help
+npm run generate-history -- --snapshots 200 --functions 8 --name long
+npm run generate-history -- --gaps 5 --repeated 2 --removed 1 --old-versions 5 --name untidy
+npm run generate-history -- --jumps 3 --growth 1 --networks 2 --seed 7
+```
+
+With `npm run dev` running, load `http://localhost:5173/generated/long.json` in the `DATASOURCE_URL` box (use the port Vite prints).
+
+The same options and seed always give the same file. Files go to `generated/`, which git ignores and the build does not read. They are marked as generated in their data, and the page shows them under a **Generated data** note. Never use their numbers as examples of real costs.
+
 ## Rules for changes
 
 - **Never show invented numbers as measurements.** Sample data is allowed only when the UI labels it as sample data. Real numbers come from snapshots written by [soroban-budget-core](https://github.com/BudgetGate/soroban-budget-core).
