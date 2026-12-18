@@ -120,6 +120,35 @@ export function functionHistory(snapshots: Snapshot[], name: string): FunctionRo
 // CPU growth between two snapshots above which the regression card alerts.
 const REGRESSION_FACTOR = 1.1;
 
+// The limit as a percentage, for text.
+export const REGRESSION_LIMIT_PCT = Math.round((REGRESSION_FACTOR - 1) * 100);
+
+// The key under which withRegressionMarks stores a series' rise in a row.
+export function riseKey(series: string): string {
+  return `${series}:rise`;
+}
+
+// Adds to each row, for every series in keys, the percent rise since the series' previous known
+// value, under riseKey(series), where the value is more than the regression limit above it. Every
+// other row gets null there. An unknown value is neither compared nor used as the previous value,
+// and a rise from 0 has no percentage, so it is not marked. Call it on absolute values: after
+// toRelativePoints the rows hold changes since the base, not since the previous point.
+export function withRegressionMarks(rows: SeriesRow[], keys: readonly string[]): SeriesRow[] {
+  const marked = rows.map(row => ({ ...row }));
+  for (const key of keys) {
+    let before: number | null = null;
+    for (const row of marked) {
+      const value = row[key];
+      const rise = typeof value === 'number' && before !== null && before > 0 && value > before * REGRESSION_FACTOR
+        ? ((value - before) / before) * 100
+        : null;
+      row[riseKey(key)] = rise;
+      if (typeof value === 'number') before = value;
+    }
+  }
+  return marked;
+}
+
 // Whether any function's CPU grew by more than 10% between the last two snapshots. A function
 // that is missing from or repeated in either one has no measurement to compare.
 export function hasCpuRegression(snapshots: Snapshot[]): boolean {

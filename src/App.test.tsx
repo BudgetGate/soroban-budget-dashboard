@@ -968,4 +968,80 @@ describe('Dashboard App UI Component', () => {
       expect(within(changes).getByText('No functions were added or removed across the recorded commits.')).toBeInTheDocument();
     });
   });
+  describe('regression markers', () => {
+    beforeEach(() => { drawCharts.drawn = true; });
+    afterEach(() => { drawCharts.drawn = false; });
+
+    // mint rises 25% at ccccccc; burn is flat, so the sum rises 12.5%.
+    const history: SnapshotHistory = {
+      snapshots: [
+        snapshot('aaaaaaa', [fn('mint', 100), fn('burn', 100)]),
+        snapshot('bbbbbbb', [fn('mint', 100), fn('burn', 100)]),
+        snapshot('ccccccc', [fn('mint', 125), fn('burn', 100)]),
+      ],
+    };
+
+    function cpuSummary() {
+      return within(screen.getByRole('list', { name: 'CPU instructions summary' })).getByRole('listitem');
+    }
+
+    it('marks the rise of one function with a diamond, its percentage and a text description', async () => {
+      fetchHistory.mockResolvedValue(history);
+      render(<App />);
+      await screen.findByText('RESOURCE_TELEMETRY');
+      fireEvent.click(screen.getByRole('checkbox', { name: 'mint' }));
+
+      expect(cpuSummary()).toHaveTextContent('Rose by more than 10% since the previous measurement: ccccccc +25%.');
+      expect(cpuSummary()).not.toHaveTextContent('sum over all functions');
+      expect(screen.getByRole('region', { name: 'CPU instructions' })).toHaveTextContent('A diamond marks a rise of more than 10%');
+      expect(screen.getAllByTestId('regression-marker')).toHaveLength(1);
+    });
+
+    it('says a marker refers to the sum when all functions are selected', async () => {
+      fetchHistory.mockResolvedValue(history);
+      render(<App />);
+
+      const chart = await screen.findByRole('region', { name: 'CPU instructions' });
+      expect(cpuSummary()).toHaveTextContent('Rose by more than 10% since the previous measurement (the sum over all functions): ccccccc +12.5%.');
+      expect(chart).toHaveTextContent('a marker refers to the sum over all functions, not to one function');
+    });
+
+    it('marks nothing when the metric did not rise above the limit', async () => {
+      fetchHistory.mockResolvedValue({ snapshots: [snapshot('aaaaaaa', [fn('mint', 100)]), snapshot('bbbbbbb', [fn('mint', 109)])] });
+      render(<App />);
+
+      await screen.findByRole('region', { name: 'CPU instructions' });
+      expect(cpuSummary()).not.toHaveTextContent('Rose by more');
+      expect(screen.queryByTestId('regression-marker')).not.toBeInTheDocument();
+    });
+
+    it('turns the markers off and on again', async () => {
+      fetchHistory.mockResolvedValue(history);
+      render(<App />);
+      const toggle = await screen.findByRole('button', { name: 'Regression markers' });
+      expect(toggle).toHaveAttribute('aria-pressed', 'true');
+      expect(screen.getAllByTestId('regression-marker').length).toBeGreaterThan(0);
+
+      fireEvent.click(toggle);
+
+      expect(toggle).toHaveAttribute('aria-pressed', 'false');
+      expect(screen.queryByTestId('regression-marker')).not.toBeInTheDocument();
+      expect(cpuSummary()).not.toHaveTextContent('Rose by more');
+      expect(screen.getByRole('region', { name: 'CPU instructions' })).not.toHaveTextContent('A diamond marks');
+
+      fireEvent.click(toggle);
+      expect(screen.getAllByTestId('regression-marker').length).toBeGreaterThan(0);
+    });
+
+    it('keeps the step percentage in the % change view', async () => {
+      fetchHistory.mockResolvedValue(history);
+      render(<App />);
+      await screen.findByRole('region', { name: 'CPU instructions' });
+
+      fireEvent.click(screen.getByRole('button', { name: '% change' }));
+
+      expect(cpuSummary()).toHaveTextContent('ccccccc +12.5%');
+      expect(screen.getAllByTestId('regression-marker').length).toBeGreaterThan(0);
+    });
+  });
 });

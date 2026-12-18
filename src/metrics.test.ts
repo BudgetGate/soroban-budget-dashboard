@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import type { Snapshot, SnapshotFunction } from './api';
-import { compareFunctionNames, comparisonRows, functionChanges, functionHistory, functionKey, functionSummaries, groupFunctionSummaries, hasCpuRegression, METRIC_KEYS, metricValue, OTHER_KEY, STACK_NAMED, stackedSeries, toChartPoints, topMovers, toRelativePoints } from './metrics';
-import type { ChartPoint, FunctionRow, MetricKey } from './metrics';
+import { compareFunctionNames, comparisonRows, functionChanges, functionHistory, functionKey, functionSummaries, groupFunctionSummaries, hasCpuRegression, METRIC_KEYS, metricValue, OTHER_KEY, STACK_NAMED, stackedSeries, toChartPoints, topMovers, toRelativePoints, REGRESSION_LIMIT_PCT, riseKey, withRegressionMarks } from './metrics';
+import type { ChartPoint, FunctionRow, MetricKey, SeriesRow } from './metrics';
 
 function fn(name: string, overrides: Partial<SnapshotFunction> = {}): SnapshotFunction {
   return {
@@ -499,5 +499,46 @@ describe('stackedSeries', () => {
 
   it('is empty for an empty history', () => {
     expect(stackedSeries([], 'cpu_instructions', false)).toEqual({ parts: [], rows: [], grouped: [] });
+  });
+});
+
+describe('withRegressionMarks', () => {
+  const rows = (values: (number | null)[]): SeriesRow[] => values.map((cpu, i) => ({ commit: `c${i}`, cpu }));
+  const rises = (values: (number | null)[]) => withRegressionMarks(rows(values), ['cpu']).map(row => row[riseKey('cpu')]);
+
+  it('states the limit as 10%', () => {
+    expect(REGRESSION_LIMIT_PCT).toBe(10);
+  });
+
+  it('marks a rise above the limit with its percentage and nothing else', () => {
+    expect(rises([100, 125, 125, 100, 150])).toEqual([null, 25, null, null, 50]);
+  });
+
+  it('does not mark a rise of exactly the limit, as the regression card does not', () => {
+    expect(rises([100, 110, 121.5])).toEqual([null, null, expect.closeTo(10.45, 1)]);
+  });
+
+  it('compares with the last known value across a gap, and never marks an unknown value', () => {
+    expect(rises([100, null, 200, null])).toEqual([null, null, 100, null]);
+  });
+
+  it('does not mark a rise from 0 or from the start', () => {
+    expect(rises([0, 50, 100])).toEqual([null, null, 100]);
+    expect(rises([null, 50])).toEqual([null, null]);
+  });
+
+  it('marks each series on its own and leaves the rows it was given alone', () => {
+    const input: SeriesRow[] = [{ commit: 'a', x: 10, y: 10 }, { commit: 'b', x: 20, y: 10 }];
+    const marked = withRegressionMarks(input, ['x', 'y']);
+    expect(marked[1]).toMatchObject({ [riseKey('x')]: 100, [riseKey('y')]: null });
+    expect(input[1]).toEqual({ commit: 'b', x: 20, y: 10 });
+  });
+
+  it('rises in the sum of all functions, not in one function', () => {
+    const points = toChartPoints([
+      snapshotAt('aaaaaaa111', [fn('mint', { cpu_instructions: 100 }), fn('burn', { cpu_instructions: 100 })]),
+      snapshotAt('bbbbbbb222', [fn('mint', { cpu_instructions: 150 }), fn('burn', { cpu_instructions: 40 })]),
+    ], 'all');
+    expect(withRegressionMarks(points, ['cpu_instructions'])[1][riseKey('cpu_instructions')]).toBeNull();
   });
 });

@@ -1,7 +1,7 @@
 import { useState, useMemo, useCallback } from 'react';
 import { Zap, Clock, FlaskConical } from 'lucide-react';
 import type { SnapshotHistory } from '../api';
-import { comparisonRows, functionHistory, functionKey, functionSummaries, hasCpuRegression, MAX_COMPARED, METRIC_KEYS, toChartPoints, toRelativePoints } from '../metrics';
+import { comparisonRows, functionHistory, functionKey, functionSummaries, hasCpuRegression, MAX_COMPARED, METRIC_KEYS, toChartPoints, toRelativePoints, withRegressionMarks } from '../metrics';
 import type { MetricKey } from '../metrics';
 import Header from '../components/Header';
 import ErrorBoundary from '../components/ErrorBoundary';
@@ -60,11 +60,14 @@ interface HistoryViewProps {
   // Charts show percent change since the first visible snapshot instead of absolute values.
   relative: boolean;
   onRelativeChange: (relative: boolean) => void;
+  // Mark the points that rose above the regression limit on the charts.
+  markers: boolean;
+  onMarkersChange: (markers: boolean) => void;
   sourceKey: string;
 }
 
 // The loaded history, which has at least one snapshot.
-function HistoryView({ history, fetchInfo, isSample, selection, onSelectionChange, range, onRangeChange, relative, onRelativeChange, sourceKey }: HistoryViewProps) {
+function HistoryView({ history, fetchInfo, isSample, selection, onSelectionChange, range, onRangeChange, relative, onRelativeChange, markers, onMarkersChange, sourceKey }: HistoryViewProps) {
   const { snapshots } = history;
   // A range from another history may not fit this one.
   const visibleRange = useMemo<IndexRange>(
@@ -96,14 +99,17 @@ function HistoryView({ history, fetchInfo, isSample, selection, onSelectionChang
     if (selectedFunction !== null) return [];
     const series = selection.map((name, i) => ({ key: functionKey(name), name, color: COMPARE_COLORS[i], dash: COMPARE_DASHES[i] }));
     return COMPARE_METRICS.map(m => {
-      const data = comparisonRows(visibleSnapshots, selection, m.key);
+      const keys = series.map(s => s.key);
+      const data = withRegressionMarks(comparisonRows(visibleSnapshots, selection, m.key), keys);
       if (!relative) return { ...m, series, data, bases: undefined };
-      const shown = toRelativePoints(data, series.map(s => s.key));
+      const shown = toRelativePoints(data, keys);
       return { ...m, series, data: shown.points, bases: shown.bases };
     });
   }, [visibleSnapshots, selection, selectedFunction, relative]);
-  const relativeData = useMemo(() => (relative ? toRelativePoints(chartData, METRIC_KEYS) : null), [relative, chartData]);
-  const shownData = relativeData ? relativeData.points : chartData;
+  // Rises are taken on absolute values, so the relative view carries them along unchanged.
+  const markedData = useMemo(() => withRegressionMarks(chartData, METRIC_KEYS), [chartData]);
+  const relativeData = useMemo(() => (relative ? toRelativePoints(markedData, METRIC_KEYS) : null), [relative, markedData]);
+  const shownData = relativeData ? relativeData.points : markedData;
   const bases = relativeData?.bases;
   const summaries = useMemo(() => functionSummaries(snapshots), [snapshots]);
   // One history table per selected function: the charts' numbers as text.
@@ -235,6 +241,14 @@ function HistoryView({ history, fetchInfo, isSample, selection, onSelectionChang
                   {option.label}
                 </button>
               ))}
+              <button
+                type="button"
+                aria-pressed={markers}
+                onClick={() => onMarkersChange(!markers)}
+                className={`glass-button px-3 py-2 text-xs uppercase ml-auto ${markers ? 'bg-[#00ff9d]/20 underline' : 'opacity-70'}`}
+              >
+                Regression markers
+              </button>
             </div>
             {relative && (
               <p className="px-6 pt-2 text-[10px] text-[#00ff9d]/60 uppercase">
@@ -249,7 +263,7 @@ function HistoryView({ history, fetchInfo, isSample, selection, onSelectionChang
         {selectedFunction === null ? (
           comparison.map(c => (
             <ErrorBoundary key={c.key} level="section" sectionName={`${c.title} chart`} resetKey={history}>
-              <MetricChart title={c.title} unit={c.unit} data={c.data} series={c.series} bases={c.bases} fitAxis={zoomed} />
+              <MetricChart title={c.title} unit={c.unit} data={c.data} series={c.series} bases={c.bases} fitAxis={zoomed} markers={markers} />
             </ErrorBoundary>
           ))
         ) : stacked ? (
@@ -268,6 +282,8 @@ function HistoryView({ history, fetchInfo, isSample, selection, onSelectionChang
               series={CPU_SERIES}
               bases={bases}
               fitAxis={zoomed}
+              markers={markers}
+              sum={selectedFunction === 'all'}
             />
             </ErrorBoundary>
             <ErrorBoundary level="section" sectionName="Ledger bytes chart" resetKey={history}>
@@ -278,6 +294,8 @@ function HistoryView({ history, fetchInfo, isSample, selection, onSelectionChang
               series={BYTES_SERIES}
               bases={bases}
               fitAxis={zoomed}
+              markers={markers}
+              sum={selectedFunction === 'all'}
             />
             </ErrorBoundary>
             <ErrorBoundary level="section" sectionName="Footprint entries chart" resetKey={history}>
@@ -288,6 +306,8 @@ function HistoryView({ history, fetchInfo, isSample, selection, onSelectionChang
               series={ENTRIES_SERIES}
               bases={bases}
               fitAxis={zoomed}
+              markers={markers}
+              sum={selectedFunction === 'all'}
             />
             </ErrorBoundary>
           </>
@@ -318,6 +338,7 @@ function Dashboard() {
   const [range, setRange] = useState<IndexRange | null>(null);
   // Kept across functions and sources.
   const [relative, setRelative] = useState(false);
+  const [markers, setMarkers] = useState(true);
 
   // Loading a source, or the same one again, shows the whole history.
   const applySource = useCallback((next: string) => { setRange(null); load(next); }, [load]);
@@ -351,6 +372,8 @@ function Dashboard() {
           onRangeChange={setRange}
           relative={relative}
           onRelativeChange={setRelative}
+          markers={markers}
+          onMarkersChange={setMarkers}
         />
       );
     }
