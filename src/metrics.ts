@@ -52,6 +52,52 @@ export function metricValue(snapshot: Snapshot, selectedFunction: string, key: M
   return total;
 }
 
+// Memory (core's memory_bytes) is kept apart from METRIC_KEYS: core does not compare it, so the
+// regression card, trend alerts and top movers leave it out. Only a positive number is a
+// measurement. Core writes null when the RPC does not report memory (every current RPC), and
+// core before 2026-10-26 (BudgetGate/soroban-budget-core 94fae9b) wrote 0 when the RPC sent no
+// cost.memBytes, so a 0 is unknown, never a real use of 0 bytes.
+export function usableMemory(fn: SnapshotFunction): number | null {
+  const value = fn.memory_bytes;
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null;
+}
+
+// Memory for one snapshot, as metricValue gives a metric: one function, or the sum over all
+// functions ('all'), null when any part is unknown.
+export function memoryValue(snapshot: Snapshot, selectedFunction: string): number | null {
+  if (selectedFunction !== 'all') {
+    const fn = uniqueFunction(snapshot, selectedFunction);
+    return fn ? usableMemory(fn) : null;
+  }
+  if (snapshot.functions.length === 0) return null;
+  let total = 0;
+  for (const fn of snapshot.functions) {
+    const value = usableMemory(fn);
+    if (value === null) return null;
+    total += value;
+  }
+  return total;
+}
+
+// Whether any function in any snapshot has a usable memory value; without one the page shows no
+// memory chart or column.
+export function hasUsableMemory(snapshots: Snapshot[]): boolean {
+  return snapshots.some(s => s.functions.some(fn => usableMemory(fn) !== null));
+}
+
+export const MEMORY_KEY = 'memory_bytes';
+
+// One row per snapshot with memory for the selection ('all' or one function) under MEMORY_KEY,
+// or, for compared functions, under each function's key.
+export function memoryRows(snapshots: Snapshot[], selection: string | string[]): SeriesRow[] {
+  return snapshots.map(snapshot => {
+    const row: SeriesRow = { commit: snapshot.commit_sha.substring(0, 7) };
+    if (typeof selection === 'string') row[MEMORY_KEY] = memoryValue(snapshot, selection);
+    else for (const name of selection) row[functionKey(name)] = memoryValue(snapshot, name);
+    return row;
+  });
+}
+
 export function toChartPoints(snapshots: Snapshot[], selectedFunction: string): ChartPoint[] {
   return snapshots.map(snapshot => {
     const point: ChartPoint = {
@@ -83,6 +129,9 @@ export interface FunctionRow {
   changePct: Record<MetricKey, number | null>;
   // core's pct_of_network_cap; null when the snapshot predates core reading network caps (0).
   pctOfNetworkCap: number | null;
+  // Memory in bytes when usable (see usableMemory), and its change like the metrics'.
+  memory: number | null;
+  memoryChangePct: number | null;
 }
 
 function emptyMetrics(): Record<MetricKey, number | null> {
@@ -93,6 +142,7 @@ function emptyMetrics(): Record<MetricKey, number | null> {
 // snapshot that contained the function, so a gap in the history does not hide a jump.
 export function functionHistory(snapshots: Snapshot[], name: string): FunctionRow[] {
   let previous: Record<MetricKey, number | null> | null = null;
+  let previousMemory: number | null = null;
   return snapshots.map(snapshot => {
     const fn = uniqueFunction(snapshot, name);
     const row: FunctionRow = {
@@ -103,6 +153,8 @@ export function functionHistory(snapshots: Snapshot[], name: string): FunctionRo
       values: emptyMetrics(),
       changePct: emptyMetrics(),
       pctOfNetworkCap: null,
+      memory: null,
+      memoryChangePct: null,
     };
     if (!fn) return row;
     for (const key of METRIC_KEYS) {
@@ -112,6 +164,9 @@ export function functionHistory(snapshots: Snapshot[], name: string): FunctionRo
       row.changePct[key] = value !== null && before !== null && before !== 0 ? ((value - before) / before) * 100 : null;
     }
     row.pctOfNetworkCap = fn.pct_of_network_cap > 0 ? fn.pct_of_network_cap : null;
+    row.memory = usableMemory(fn);
+    row.memoryChangePct = row.memory !== null && previousMemory !== null ? ((row.memory - previousMemory) / previousMemory) * 100 : null;
+    previousMemory = row.memory;
     previous = row.values;
     return row;
   });

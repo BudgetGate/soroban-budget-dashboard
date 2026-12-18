@@ -969,3 +969,81 @@ describe('Dashboard App UI Component', () => {
     });
   });
 });
+
+describe('memory', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.localStorage.clear();
+  });
+
+  const withMemory = (name: string, cpu: number, memory: number | null): SnapshotFunction => ({ ...fn(name, cpu), memory_bytes: memory });
+  const memoryHistory: SnapshotHistory = {
+    snapshots: [
+      snapshot('aaaaaaa', [withMemory('bump', 100, 1_000_000), withMemory('greet', 50, 400_000)]),
+      // Memory up by half, CPU unchanged.
+      snapshot('bbbbbbb', [withMemory('bump', 100, 1_500_000), withMemory('greet', 50, 400_000)]),
+      // A newer RPC reports no memory.
+      snapshot('ccccccc', [withMemory('bump', 100, null), withMemory('greet', 50, null)]),
+    ],
+  };
+
+  it('looks as before when no snapshot has a usable value', async () => {
+    fetchHistory.mockResolvedValue({ snapshots: [snapshot('aaaaaaa', [fn('bump', 1)]), snapshot('bbbbbbb', [withMemory('bump', 2, null)])] });
+    render(<App />);
+    const table = await screen.findByRole('region', { name: 'Functions' });
+
+    expect(screen.queryByRole('region', { name: 'Memory' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('note', { name: 'About memory' })).not.toBeInTheDocument();
+    expect(within(table).queryByRole('columnheader', { name: 'Memory bytes' })).not.toBeInTheDocument();
+  });
+
+  it('adds a memory chart and column when the history has values, with unknowns as gaps', async () => {
+    fetchHistory.mockResolvedValue(memoryHistory);
+    render(<App />);
+    const table = await screen.findByRole('region', { name: 'Functions' });
+
+    expect(screen.getByRole('region', { name: 'Memory' })).toBeInTheDocument();
+    expect(screen.getByRole('note', { name: 'About memory' })).toHaveTextContent('0 is treated as not reported');
+    // The chart's text alternative: the sum of all functions, from the first to the last known value.
+    expect(screen.getByRole('list', { name: 'Memory summary' })).toHaveTextContent('1,400,000 bytes at aaaaaaa, 1,900,000 bytes at bbbbbbb');
+
+    expect(within(table).getByRole('columnheader', { name: 'Memory bytes' })).toBeInTheDocument();
+    // The latest snapshot has no memory: not reported, never 0.
+    const bump = within(table).getByRole('row', { name: /bump/ });
+    expect(within(bump).getAllByRole('cell').map(c => c.textContent)).toContain('not reported');
+    expect(bump).not.toHaveTextContent(/\b0 bytes/);
+  });
+
+  it('shows memory and its change in a function\'s history', async () => {
+    fetchHistory.mockResolvedValue(memoryHistory);
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Show history of bump' }));
+
+    const rows = within(screen.getByRole('region', { name: 'History of bump' })).getAllByRole('row').slice(1);
+    const memoryCell = (row: HTMLElement) => within(row).getAllByRole('cell').at(-2)!.textContent;
+    expect(rows.map(memoryCell)).toEqual(['not reported', '1,500,000+50%', '1,000,000']);
+  });
+
+  it('leaves memory out of the regression card and alerts', async () => {
+    fetchHistory.mockResolvedValue(memoryHistory);
+    render(<App />);
+    await screen.findByRole('region', { name: 'Functions' });
+
+    expect(screen.getByText('Clear')).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Trend alerts' })).not.toHaveTextContent(/memory/i);
+  });
+
+  it('draws memory per function when functions are compared, and not in the By function view', async () => {
+    fetchHistory.mockResolvedValue(memoryHistory);
+    render(<App />);
+    await screen.findByRole('region', { name: 'Functions' });
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'bump' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'greet' }));
+    expect(screen.getByRole('list', { name: 'Memory summary' })).toHaveTextContent('bump: 1,000,000 bytes at aaaaaaa, 1,500,000 bytes at bbbbbbb');
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'All functions' })[0]);
+    fireEvent.click(screen.getByRole('button', { name: 'By function' }));
+    expect(screen.queryByRole('region', { name: 'Memory' })).not.toBeInTheDocument();
+  });
+});

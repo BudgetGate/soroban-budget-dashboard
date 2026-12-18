@@ -1,7 +1,7 @@
 import { useState, useMemo, useCallback } from 'react';
 import { Zap, Clock, FlaskConical } from 'lucide-react';
 import type { SnapshotHistory } from '../api';
-import { comparisonRows, functionHistory, functionKey, functionSummaries, hasCpuRegression, MAX_COMPARED, METRIC_KEYS, toChartPoints, toRelativePoints } from '../metrics';
+import { comparisonRows, functionHistory, functionKey, functionSummaries, hasCpuRegression, hasUsableMemory, MAX_COMPARED, MEMORY_KEY, memoryRows, METRIC_KEYS, toChartPoints, toRelativePoints } from '../metrics';
 import type { MetricKey } from '../metrics';
 import Header from '../components/Header';
 import ErrorBoundary from '../components/ErrorBoundary';
@@ -34,6 +34,10 @@ const ENTRIES_SERIES: MetricSeries[] = [
   { key: 'read_entries', name: 'ALL_ENTRIES', color: '#00ff9d' },
   { key: 'write_entries', name: 'READ_WRITE_ENTRIES', color: '#ff0080', dash: '6 4' },
 ];
+
+const MEMORY_SERIES: MetricSeries[] = [{ key: MEMORY_KEY, name: 'MEMORY_BYTES', color: '#00b3ff' }];
+// Shown with the memory chart: where the values come from and what is left out.
+const MEMORY_NOTE = 'Memory is shown because this history has memory values. Current RPCs do not report memory, so snapshots measured with them are gaps. 0 is treated as not reported: old core wrote it when no value came. Memory is not part of the regression card or alerts, as core does not compare it.';
 
 // Comparing functions, or splitting the total by function, gives each metric its own chart.
 const COMPARE_METRICS: { key: MetricKey; title: string; unit: string }[] = [
@@ -102,6 +106,22 @@ function HistoryView({ history, fetchInfo, isSample, selection, onSelectionChang
       return { ...m, series, data: shown.points, bases: shown.bases };
     });
   }, [visibleSnapshots, selection, selectedFunction, relative]);
+  // Memory appears only when some snapshot has a usable value (see usableMemory).
+  const showMemory = useMemo(() => hasUsableMemory(snapshots), [snapshots]);
+  const memoryChart = useMemo(() => {
+    if (!showMemory) return null;
+    if (selectedFunction === null) {
+      const series = selection.map((name, i) => ({ key: functionKey(name), name, color: COMPARE_COLORS[i], dash: COMPARE_DASHES[i] }));
+      const data = memoryRows(visibleSnapshots, selection);
+      if (!relative) return { series, data, bases: undefined };
+      const shown = toRelativePoints(data, series.map(s => s.key));
+      return { series, data: shown.points, bases: shown.bases };
+    }
+    const data = memoryRows(visibleSnapshots, selectedFunction);
+    if (!relative) return { series: MEMORY_SERIES, data, bases: undefined };
+    const shown = toRelativePoints(data, [MEMORY_KEY]);
+    return { series: MEMORY_SERIES, data: shown.points, bases: shown.bases };
+  }, [showMemory, visibleSnapshots, selection, selectedFunction, relative]);
   const relativeData = useMemo(() => (relative ? toRelativePoints(chartData, METRIC_KEYS) : null), [relative, chartData]);
   const shownData = relativeData ? relativeData.points : chartData;
   const bases = relativeData?.bases;
@@ -292,16 +312,22 @@ function HistoryView({ history, fetchInfo, isSample, selection, onSelectionChang
             </ErrorBoundary>
           </>
         )}
+        {memoryChart && !stacked && (
+          <ErrorBoundary level="section" sectionName="Memory chart" resetKey={history}>
+            <p className="px-6 pt-6 text-[10px] text-[#00ff9d]/60" role="note" aria-label="About memory">{MEMORY_NOTE}</p>
+            <MetricChart title="Memory" unit="bytes" data={memoryChart.data} series={memoryChart.series} bases={memoryChart.bases} fitAxis={zoomed} />
+          </ErrorBoundary>
+        )}
         <ErrorBoundary
           level="section"
           sectionName={selectedFunction === 'all' ? 'Functions table' : 'Function history tables'}
           resetKey={tableResetKey}
         >
           {selectedFunction === 'all' ? (
-            <FunctionsTable summaries={summaries} onSelect={onSelect} sourceKey={sourceKey} />
+            <FunctionsTable summaries={summaries} onSelect={onSelect} sourceKey={sourceKey} showMemory={showMemory} />
           ) : (
             selectedHistories.map(h => (
-              <FunctionHistoryTable key={h.name} name={h.name} rows={h.rows} onBack={showAllFunctions} />
+              <FunctionHistoryTable key={h.name} name={h.name} rows={h.rows} onBack={showAllFunctions} showMemory={showMemory} />
             ))
           )}
         </ErrorBoundary>

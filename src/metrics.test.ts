@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { Snapshot, SnapshotFunction } from './api';
-import { compareFunctionNames, comparisonRows, functionChanges, functionHistory, functionKey, functionSummaries, groupFunctionSummaries, hasCpuRegression, METRIC_KEYS, metricValue, OTHER_KEY, STACK_NAMED, stackedSeries, toChartPoints, topMovers, toRelativePoints } from './metrics';
+import { compareFunctionNames, comparisonRows, functionChanges, functionHistory, functionKey, functionSummaries, groupFunctionSummaries, hasCpuRegression, hasUsableMemory, MEMORY_KEY, memoryRows, memoryValue, METRIC_KEYS, metricValue, OTHER_KEY, STACK_NAMED, stackedSeries, toChartPoints, topMovers, toRelativePoints, usableMemory } from './metrics';
 import type { ChartPoint, FunctionRow, MetricKey } from './metrics';
 
 function fn(name: string, overrides: Partial<SnapshotFunction> = {}): SnapshotFunction {
@@ -499,5 +499,74 @@ describe('stackedSeries', () => {
 
   it('is empty for an empty history', () => {
     expect(stackedSeries([], 'cpu_instructions', false)).toEqual({ parts: [], rows: [], grouped: [] });
+  });
+});
+
+describe('memory', () => {
+  it.each([
+    [1_134_567, 1_134_567],
+    // Old core wrote 0 when the RPC sent no memory: not a measurement.
+    [0, null],
+    [null, null],
+    [Number.NaN, null],
+    [-5, null],
+  ])('memory_bytes %s is usable as %s', (memory, usable) => {
+    expect(usableMemory(fn('bump', { memory_bytes: memory }))).toBe(usable);
+  });
+
+  it('sums all functions only when every part is known', () => {
+    expect(memoryValue(snapshot([fn('a', { memory_bytes: 100 }), fn('b', { memory_bytes: 50 })]), 'all')).toBe(150);
+    expect(memoryValue(snapshot([fn('a', { memory_bytes: 100 }), fn('b', { memory_bytes: 0 })]), 'all')).toBeNull();
+    expect(memoryValue(snapshot([]), 'all')).toBeNull();
+  });
+
+  it('gives one function, never a missing or repeated one', () => {
+    expect(memoryValue(snapshot([fn('a', { memory_bytes: 100 })]), 'a')).toBe(100);
+    expect(memoryValue(snapshot([fn('a', { memory_bytes: 100 })]), 'b')).toBeNull();
+    expect(memoryValue(snapshot([fn('a', { memory_bytes: 100 }), fn('a', { memory_bytes: 120 })]), 'a')).toBeNull();
+  });
+
+  it('is shown only when some snapshot has a usable value', () => {
+    expect(hasUsableMemory([snapshot([fn('a', { memory_bytes: null })]), snapshot([fn('a', { memory_bytes: 0 })])])).toBe(false);
+    expect(hasUsableMemory([snapshot([fn('a', { memory_bytes: null })]), snapshot([fn('a', { memory_bytes: 7 })])])).toBe(true);
+    expect(hasUsableMemory([])).toBe(false);
+  });
+
+  it('gives chart rows for the selection or for compared functions', () => {
+    const snapshots = [
+      snapshotAt('aaaaaaa111', [fn('a', { memory_bytes: 100 }), fn('b', { memory_bytes: null })]),
+      snapshotAt('bbbbbbb222', [fn('a', { memory_bytes: 110 }), fn('b', { memory_bytes: 40 })]),
+    ];
+    expect(memoryRows(snapshots, 'all')).toEqual([{ commit: 'aaaaaaa', [MEMORY_KEY]: null }, { commit: 'bbbbbbb', [MEMORY_KEY]: 150 }]);
+    expect(memoryRows(snapshots, ['a', 'b'])).toEqual([
+      { commit: 'aaaaaaa', [functionKey('a')]: 100, [functionKey('b')]: null },
+      { commit: 'bbbbbbb', [functionKey('a')]: 110, [functionKey('b')]: 40 },
+    ]);
+  });
+
+  it('is in each history row, with its change since the last known value', () => {
+    const rows = functionHistory([
+      snapshotAt('aaaaaaa111', [fn('bump', { memory_bytes: 1_134_567 })]),
+      snapshotAt('bbbbbbb222', [fn('bump', { memory_bytes: 1_150_869 })]),
+      snapshotAt('ccccccc333', []),
+      snapshotAt('ddddddd444', [fn('bump', { memory_bytes: 1_150_869 })]),
+      snapshotAt('eeeeeee555', [fn('bump', { memory_bytes: 0 })]),
+      snapshotAt('fffffff666', [fn('bump', { memory_bytes: 1_000_000 })]),
+    ], 'bump');
+    expect(rows.map(r => r.memory)).toEqual([1_134_567, 1_150_869, null, 1_150_869, null, 1_000_000]);
+    expect(rows[0].memoryChangePct).toBeNull();
+    expect(rows[1].memoryChangePct).toBeCloseTo(1.437, 2);
+    // Across a snapshot without the function, as for the other metrics.
+    expect(rows[3].memoryChangePct).toBe(0);
+    // No change from or to an unknown value.
+    expect(rows[4].memoryChangePct).toBeNull();
+    expect(rows[5].memoryChangePct).toBeNull();
+  });
+
+  it('is left out of the regression check', () => {
+    expect(hasCpuRegression([
+      snapshot([fn('bump', { cpu_instructions: 100, memory_bytes: 100 })]),
+      snapshot([fn('bump', { cpu_instructions: 100, memory_bytes: 500 })]),
+    ])).toBe(false);
   });
 });

@@ -84,14 +84,28 @@ function MetricCell({ row, metric }: { row: FunctionRow; metric: MetricKey }) {
   );
 }
 
+// Memory, only when the history has a usable value (see usableMemory in metrics.ts).
+function MemoryCell({ row }: { row: FunctionRow }) {
+  const change = formatChange(row.memoryChangePct);
+  const up = (row.memoryChangePct ?? 0) > 0;
+  return (
+    <td className={`${td} text-right ${row.memory === null ? 'text-[#00ff9d]/40' : 'text-white'}`}>
+      {formatValue(row.memory)}
+      {change && <span className={`ml-2 ${up ? 'text-[#ff0080]' : 'text-[#00ff9d]/60'}`}>{change}</span>}
+    </td>
+  );
+}
+
 function SummaryTable({
   summaries,
   onSelect,
   caption,
+  showMemory,
 }: {
   summaries: FunctionSummary[];
   onSelect: (name: string) => void;
   caption: string;
+  showMemory: boolean;
 }) {
   return (
     <div className="overflow-x-auto">
@@ -102,6 +116,7 @@ function SummaryTable({
             <th className={th} scope="col">Function</th>
             <th className={th} scope="col">Measured at</th>
             {COLUMNS.map(c => <th key={c.key} className={`${th} text-right`} scope="col">{c.label}</th>)}
+            {showMemory && <th className={`${th} text-right`} scope="col">Memory bytes</th>}
             <th className={`${th} text-right`} scope="col">Of network cap</th>
           </tr>
         </thead>
@@ -126,10 +141,11 @@ function SummaryTable({
               {latest.present ? (
                 <>
                   {COLUMNS.map(c => <MetricCell key={c.key} row={latest} metric={c.key} />)}
+                  {showMemory && <MemoryCell row={latest} />}
                   <td className={`${td} text-right text-[#00ff9d]/70`}>{formatCap(latest.pctOfNetworkCap)}</td>
                 </>
               ) : (
-                <td className={`${td} text-[#ff0080] uppercase`} colSpan={COLUMNS.length + 1}>{REPEATED_NOTE}</td>
+                <td className={`${td} text-[#ff0080] uppercase`} colSpan={COLUMNS.length + (showMemory ? 2 : 1)}>{REPEATED_NOTE}</td>
               )}
             </tr>
           ))}
@@ -144,12 +160,14 @@ interface FunctionsTableProps {
   onSelect: (name: string) => void;
   // Identifies the data source, so the grouping choice is remembered per source.
   sourceKey: string;
+  // Show a memory column: only when the history has a usable memory value.
+  showMemory?: boolean;
 }
 
 // Latest measurement of every function in the history; each row opens that function's history.
 // Grouping by contract is off by default and only inferred from function names, so it is
 // presented as a display choice rather than a property of the snapshot.
-function FunctionsTableView({ summaries, onSelect, sourceKey }: FunctionsTableProps) {
+function FunctionsTableView({ summaries, onSelect, sourceKey, showMemory = false }: FunctionsTableProps) {
   const [choice, setChoice] = useState(() => ({ sourceKey, separator: readStoredGrouping(sourceKey) }));
   const separator = choice.sourceKey === sourceKey ? choice.separator : readStoredGrouping(sourceKey);
 
@@ -205,7 +223,7 @@ function FunctionsTableView({ summaries, onSelect, sourceKey }: FunctionsTablePr
       </div>
 
       {!grouped ? (
-        <SummaryTable summaries={summaries} onSelect={onSelect} caption="All functions" />
+        <SummaryTable summaries={summaries} onSelect={onSelect} caption="All functions" showMemory={showMemory} />
       ) : (
         <div className="space-y-4">
           {grouped.groups.map(group => (
@@ -214,7 +232,7 @@ function FunctionsTableView({ summaries, onSelect, sourceKey }: FunctionsTablePr
                 <span className="font-bold">{group.name}</span>
                 <span className="text-[#00ff9d]/60"> · {functionCount(group.summaries.length)} · {largestChangeText(group)}</span>
               </summary>
-              <SummaryTable summaries={group.summaries} onSelect={onSelect} caption={`Functions in ${group.name}`} />
+              <SummaryTable summaries={group.summaries} onSelect={onSelect} caption={`Functions in ${group.name}`} showMemory={showMemory} />
             </details>
           ))}
           {grouped.ungrouped.length > 0 && (
@@ -223,7 +241,7 @@ function FunctionsTableView({ summaries, onSelect, sourceKey }: FunctionsTablePr
                 <span className="font-bold">Ungrouped functions</span>
                 <span className="text-[#00ff9d]/60"> · {functionCount(grouped.ungrouped.length)}</span>
               </summary>
-              <SummaryTable summaries={grouped.ungrouped} onSelect={onSelect} caption="Functions without a group" />
+              <SummaryTable summaries={grouped.ungrouped} onSelect={onSelect} caption="Functions without a group" showMemory={showMemory} />
             </details>
           )}
           {grouped.groups.length === 0 && grouped.ungrouped.length === 0 && (
@@ -239,10 +257,11 @@ interface FunctionHistoryTableProps {
   name: string;
   rows: FunctionRow[];
   onBack: () => void;
+  showMemory?: boolean;
 }
 
 // Every snapshot's measurement of one function, newest first, so a jump can be traced to its commit.
-function FunctionHistoryTableView({ name, rows, onBack }: FunctionHistoryTableProps) {
+function FunctionHistoryTableView({ name, rows, onBack, showMemory = false }: FunctionHistoryTableProps) {
   const newestFirst = [...rows].reverse();
   return (
     <section className="p-6 bg-black/40 border-t border-[#00ff9d]/20" aria-label={`History of ${name}`}>
@@ -266,6 +285,7 @@ function FunctionHistoryTableView({ name, rows, onBack }: FunctionHistoryTablePr
               <th className={th} scope="col">Commit</th>
               <th className={th} scope="col">Generated</th>
               {COLUMNS.map(c => <th key={c.key} className={`${th} text-right`} scope="col">{c.label}</th>)}
+              {showMemory && <th className={`${th} text-right`} scope="col">Memory bytes</th>}
               <th className={`${th} text-right`} scope="col">Of network cap</th>
             </tr>
           </thead>
@@ -277,10 +297,11 @@ function FunctionHistoryTableView({ name, rows, onBack }: FunctionHistoryTablePr
                 {row.present ? (
                   <>
                     {COLUMNS.map(c => <MetricCell key={c.key} row={row} metric={c.key} />)}
+                    {showMemory && <MemoryCell row={row} />}
                     <td className={`${td} text-right text-[#00ff9d]/70`}>{formatCap(row.pctOfNetworkCap)}</td>
                   </>
                 ) : (
-                  <td className={`${td} text-[#ff0080] uppercase`} colSpan={COLUMNS.length + 1}>
+                  <td className={`${td} text-[#ff0080] uppercase`} colSpan={COLUMNS.length + (showMemory ? 2 : 1)}>
                     {row.repeated ? REPEATED_NOTE : 'Not in this snapshot'}
                   </td>
                 )}
