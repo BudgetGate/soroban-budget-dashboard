@@ -968,4 +968,83 @@ describe('Dashboard App UI Component', () => {
       expect(within(changes).getByText('No functions were added or removed across the recorded commits.')).toBeInTheDocument();
     });
   });
+
+  describe('Alert limits settings', () => {
+    it('changes limits, updates texts, persists in localStorage, validates, and restores defaults', async () => {
+      fetchHistory.mockResolvedValue({
+        snapshots: [
+          snapshot('aaaaaaa111', [fn('mint', 100)]),
+          snapshot('bbbbbbb222', [fn('mint', 115)]),
+        ],
+      });
+      render(<App />);
+
+      expect(await screen.findByText('Regression Detected')).toBeInTheDocument();
+      expect(screen.getByText(/Monitors resource usage spikes >10%\./i)).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Edit limits' }));
+      fireEvent.change(screen.getByLabelText('Regression limit (%)'), { target: { value: '0' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Apply limits' }));
+      expect(screen.getByRole('alert')).toHaveTextContent(/greater than 0/i);
+
+      fireEvent.change(screen.getByLabelText('Regression limit (%)'), { target: { value: '20' } });
+      fireEvent.change(screen.getByLabelText('Cap level (%)'), { target: { value: '90' } });
+      fireEvent.change(screen.getByLabelText('Creep limit (%)'), { target: { value: '15' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Apply limits' }));
+
+      expect(screen.getByText('Clear')).toBeInTheDocument();
+      expect(screen.getByText(/Monitors resource usage spikes >20%\./i)).toBeInTheDocument();
+      expect(screen.getByText('Custom limits active')).toBeInTheDocument();
+      expect(screen.getByRole('region', { name: 'Trend alerts' })).toHaveTextContent('reaches 90%');
+      expect(screen.getByRole('region', { name: 'Trend alerts' })).toHaveTextContent('by 15% or more');
+      expect(window.localStorage.getItem('soroban-budget-thresholds')).toContain('"regressionPct":20');
+
+      fireEvent.click(screen.getByRole('button', { name: 'Restore defaults' }));
+      expect(screen.getByText('Regression Detected')).toBeInTheDocument();
+      expect(screen.queryByText('Custom limits active')).not.toBeInTheDocument();
+    });
+  });
+
+  describe('Past cost jumps', () => {
+    it('shows empty message when there are no jumps', async () => {
+      fetchHistory.mockResolvedValue({
+        snapshots: [
+          snapshot('aaaaaaa111', [fn('mint', 100)]),
+          snapshot('bbbbbbb222', [fn('mint', 105)]),
+        ],
+      });
+      render(<App />);
+
+      const log = await screen.findByRole('region', { name: 'Past cost jumps' });
+      expect(log).toHaveTextContent('No cost jumps above 10% in this history.');
+    });
+
+    it('lists jumps, marks undone ones, sorts by size, and opens function history at the commit', async () => {
+      fetchHistory.mockResolvedValue({
+        snapshots: [
+          { ...snapshot('aaaaaaa111', [fn('mint', 100), fn('burn', 100)]), generated_at: '2026-08-01T12:00:00Z' },
+          { ...snapshot('bbbbbbb222', [fn('mint', 200), fn('burn', 100)]), generated_at: '2026-08-02T12:00:00Z' },
+          { ...snapshot('ccccccc333', [fn('mint', 90), fn('burn', 150)]), generated_at: '2026-08-03T12:00:00Z' },
+        ],
+      });
+      render(<App />);
+
+      const log = await screen.findByRole('region', { name: 'Past cost jumps' });
+      const items = within(log).getAllByRole('listitem');
+      expect(items).toHaveLength(2);
+      expect(items[0]).toHaveTextContent('burn');
+      expect(items[1]).toHaveTextContent('mint');
+      expect(items[1]).toHaveTextContent('Undone');
+
+      fireEvent.click(within(log).getByRole('button', { name: 'Size' }));
+      const bySize = within(log).getAllByRole('listitem');
+      expect(bySize[0]).toHaveTextContent('mint');
+      expect(bySize[1]).toHaveTextContent('burn');
+
+      fireEvent.click(within(log).getByRole('button', { name: 'Open mint history at bbbbbbb' }));
+      const detail = screen.getByRole('region', { name: 'History of mint' });
+      const highlighted = detail.querySelector('tr[data-highlighted="true"]');
+      expect(highlighted).toHaveTextContent('bbbbbbb');
+    });
+  });
 });

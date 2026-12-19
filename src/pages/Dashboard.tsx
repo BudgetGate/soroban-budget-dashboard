@@ -14,6 +14,7 @@ import { FunctionHistoryTable, FunctionsTable } from '../components/FunctionTabl
 import { EmptyScreen, ErrorScreen, LoadingScreen, RateLimitedScreen } from '../components/StateScreens';
 import StatusCards from '../components/StatusCards';
 import TelemetryGuide from '../components/TelemetryGuide';
+import ThresholdSettings from '../components/ThresholdSettings';
 import TrendAlerts from '../components/TrendAlerts';
 import TopMovers from '../components/TopMovers';
 import FunctionChanges from '../components/FunctionChanges';
@@ -111,9 +112,19 @@ function HistoryView({ history, fetchInfo, isSample, selection, onSelectionChang
     () => selection.map(name => ({ name, rows: functionHistory(snapshots, name) })),
     [snapshots, selection]
   );
-  const trends = useMemo(() => findTrends(snapshots), [snapshots]);
+  const trends = useMemo(
+    () => findTrends(snapshots, { capWarningPct: thresholds.capWarningPct, creepTotalPct: thresholds.creepTotalPct }),
+    [snapshots, thresholds.capWarningPct, thresholds.creepTotalPct]
+  );
   const capRuleUsable = useMemo(() => capRuleApplies(snapshots), [snapshots]);
-  const hasRegression = useMemo(() => hasCpuRegression(snapshots), [snapshots]);
+  const hasRegression = useMemo(
+    () => hasCpuRegression(snapshots, thresholds.regressionPct),
+    [snapshots, thresholds.regressionPct]
+  );
+  const costJumps = useMemo(
+    () => findCostJumps(snapshots, thresholds.regressionPct),
+    [snapshots, thresholds.regressionPct]
+  );
 
   const onSelect = useCallback((name: string) => onSelectionChange(name === 'all' ? [] : [name]), [onSelectionChange]);
   const showAllFunctions = useCallback(() => onSelectionChange([]), [onSelectionChange]);
@@ -147,11 +158,14 @@ function HistoryView({ history, fetchInfo, isSample, selection, onSelectionChang
 
       <TelemetryGuide />
 
+      <ThresholdSettings thresholds={thresholds} onChange={onThresholdsChange} />
+
       <StatusCards
         latestSnapshot={snapshots[snapshots.length - 1]}
         hasRegression={hasRegression}
         hasComparison={snapshots.length >= 2}
         functionCount={allFunctions.length}
+        regressionLimitPct={thresholds.regressionPct}
       />
 
       <TrendAlerts trends={trends} capRuleApplies={capRuleUsable} snapshotCount={snapshots.length} onSelect={onSelect} />

@@ -239,11 +239,19 @@ interface FunctionHistoryTableProps {
   name: string;
   rows: FunctionRow[];
   onBack: () => void;
+  highlightCommit?: string | null;
 }
 
 // Every snapshot's measurement of one function, newest first, so a jump can be traced to its commit.
-function FunctionHistoryTableView({ name, rows, onBack }: FunctionHistoryTableProps) {
+function FunctionHistoryTableView({ name, rows, onBack, highlightCommit }: FunctionHistoryTableProps) {
   const newestFirst = [...rows].reverse();
+  const highlightRef = useRef<HTMLTableRowElement | null>(null);
+
+  useEffect(() => {
+    if (highlightCommit) {
+      highlightRef.current?.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
+    }
+  }, [highlightCommit, name]);
   return (
     <section className="p-6 bg-black/40 border-t border-[#00ff9d]/20" aria-label={`History of ${name}`}>
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
@@ -270,8 +278,15 @@ function FunctionHistoryTableView({ name, rows, onBack }: FunctionHistoryTablePr
             </tr>
           </thead>
           <tbody>
-            {newestFirst.map((row, i) => (
-              <tr key={`${row.commit}-${i}`} className="border-b border-[#00ff9d]/10">
+            {newestFirst.map((row, i) => {
+              const isHighlighted = Boolean(highlightCommit && row.commit === highlightCommit);
+              return (
+              <tr
+                key={`${row.commit}-${i}`}
+                ref={isHighlighted ? highlightRef : undefined}
+                data-highlighted={isHighlighted ? 'true' : undefined}
+                className={`border-b border-[#00ff9d]/10 ${isHighlighted ? 'bg-[#ff0080]/15 border-l-2 border-l-[#ff0080]' : ''}`}
+              >
                 <th className={`${td} text-left text-[#00ff9d] font-bold`} scope="row">{formatCommit(row.commit)}</th>
                 <td className={`${td} text-[#00ff9d]/70`}>{row.generatedAt ? new Date(row.generatedAt).toLocaleString() : 'not recorded'}</td>
                 {row.present ? (
@@ -285,7 +300,8 @@ function FunctionHistoryTableView({ name, rows, onBack }: FunctionHistoryTablePr
                   </td>
                 )}
               </tr>
-            ))}
+              );
+            })}
           </tbody>
         </table>
       </div>

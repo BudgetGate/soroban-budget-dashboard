@@ -15,27 +15,27 @@ const METRIC_LABELS: Record<MetricKey, string> = {
 const integer = new Intl.NumberFormat('en-US');
 const oneDecimal = (n: number) => String(Math.round(n * 10) / 10);
 
-function CapLine({ trend }: { trend: CapTrend }) {
+function CapLine({ trend, capWarningPct }: { trend: CapTrend; capWarningPct: number }) {
   const latest = trend.recent[trend.recent.length - 1];
   return (
     <>
       <p>
         Share of network cap {oneDecimal(latest)}%:{' '}
         {trend.commitsToWarning === 0
-          ? `at or above ${CAP_WARNING_PCT}%`
-          : `projected to reach ${CAP_WARNING_PCT}% in about ${trend.commitsToWarning} commit${trend.commitsToWarning === 1 ? '' : 's'} (+${oneDecimal(trend.slope)} points per commit)`}
+          ? `at or above ${capWarningPct}%`
+          : `projected to reach ${capWarningPct}% in about ${trend.commitsToWarning} commit${trend.commitsToWarning === 1 ? '' : 's'} (+${oneDecimal(trend.slope)} points per commit)`}
       </p>
       <p className="text-[#00ff9d]/50">Last {trend.recent.length}: {trend.recent.map(p => `${oneDecimal(p)}%`).join(', ')}</p>
     </>
   );
 }
 
-function CreepLine({ trend }: { trend: CreepTrend }) {
+function CreepLine({ trend, creepTotalPct }: { trend: CreepTrend; creepTotalPct: number }) {
   return (
     <>
       <p>
         {METRIC_LABELS[trend.metric]} rose in each of the last {trend.values.length - 1} measurements, +{oneDecimal(trend.totalPct)}% in total
-        {trend.largestStepPct <= CREEP_TOTAL_PCT && ` (no single step above ${CREEP_TOTAL_PCT}%)`}
+        {trend.largestStepPct <= creepTotalPct && ` (no single step above ${creepTotalPct}%)`}
       </p>
       <p className="text-[#00ff9d]/50">
         {trend.values.map((v, i) => `${integer.format(v)} (${trend.commits[i] || 'no commit'})`).join(' → ')}
@@ -49,6 +49,8 @@ interface TrendAlertsProps {
   capRuleApplies: boolean;
   snapshotCount: number;
   onSelect: (name: string) => void;
+  capWarningPct?: number;
+  creepTotalPct?: number;
 }
 
 // Functions trending toward a network cap or creeping up over several commits, which the
@@ -79,7 +81,11 @@ function TrendAlerts({ trends, capRuleApplies, snapshotCount, onSelect }: TrendA
               >
                 ▲ {t.name}
               </button>
-              {t.kind === 'cap' ? <CapLine trend={t} /> : <CreepLine trend={t} />}
+              {t.kind === 'cap' ? (
+                <CapLine trend={t} capWarningPct={capWarningPct} />
+              ) : (
+                <CreepLine trend={t} creepTotalPct={creepTotalPct} />
+              )}
             </li>
           ))}
         </ul>

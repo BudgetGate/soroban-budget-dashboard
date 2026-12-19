@@ -7,6 +7,7 @@ interface StatusCardsProps {
   // False with a single snapshot: there is nothing to compare, so no regression state either.
   hasComparison: boolean;
   functionCount: number;
+  regressionLimitPct?: number;
 }
 
 function StatusCards({ latestSnapshot, hasRegression, hasComparison, functionCount }: StatusCardsProps) {

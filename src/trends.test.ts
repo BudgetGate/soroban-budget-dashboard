@@ -150,3 +150,12 @@ describe('capRuleApplies', () => {
     expect(capRuleApplies(snaps)).toBe(want);
   });
 });
+
+describe('findTrends with custom thresholds', () => {
+  it('uses custom capWarningPct and creepTotalPct', () => {
+    expect(findTrends(caps(50, 52, 54, 56, 60), { capWarningPct: 60 })).toMatchObject([
+      { kind: 'cap', name: 'bump', commitsToWarning: 0 },
+    ]);
+    expect(findTrends(cpus(1000, 1040, 1080, 1142), { creepTotalPct: 20 })).toEqual([]);
+  });
+});
