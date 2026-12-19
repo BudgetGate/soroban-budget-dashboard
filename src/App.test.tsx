@@ -1,6 +1,6 @@
 import { cloneElement, isValidElement } from 'react';
 import type { ComponentProps } from 'react';
-import { render, screen, fireEvent, within, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, within, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import App from './App';
@@ -967,5 +967,68 @@ describe('Dashboard App UI Component', () => {
       const changes = await screen.findByRole('region', { name: 'Function changes' });
       expect(within(changes).getByText('No functions were added or removed across the recorded commits.')).toBeInTheDocument();
     });
+  });
+});
+
+describe('colour theme', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.localStorage.clear();
+    document.documentElement.removeAttribute('data-theme');
+    fetchHistory.mockReturnValue(new Promise(() => {}));
+    // The test environment answers every media query with "yes", which would read as a light system.
+    // This describe is the last in the file, so the stub does not reach other tests.
+    window.matchMedia = vi.fn().mockImplementation(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })) as unknown as typeof window.matchMedia;
+  });
+
+  const switchButton = (name: string) => within(screen.getByRole('group', { name: 'Colour theme' })).getByRole('button', { name });
+
+  it('offers System, Light and Dark, with System chosen first', () => {
+    render(<App />);
+    expect(switchButton('System')).toHaveAttribute('aria-pressed', 'true');
+    expect(switchButton('Light')).toHaveAttribute('aria-pressed', 'false');
+    expect(switchButton('Dark')).toHaveAttribute('aria-pressed', 'false');
+    expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
+  });
+
+  it('follows the system setting, including when it changes', () => {
+    let light = true;
+    const listeners = new Set<() => void>();
+    window.matchMedia = vi.fn().mockImplementation(() => ({
+      get matches() { return light; },
+      addEventListener: (_: string, listener: () => void) => listeners.add(listener),
+      removeEventListener: (_: string, listener: () => void) => listeners.delete(listener),
+    })) as unknown as typeof window.matchMedia;
+    render(<App />);
+    expect(document.documentElement.getAttribute('data-theme')).toBe('light');
+    light = false;
+    act(() => listeners.forEach(listener => listener()));
+    expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
+  });
+
+  it('switches to the chosen theme and keeps the choice for the next visit', () => {
+    const first = render(<App />);
+    fireEvent.click(switchButton('Light'));
+    expect(document.documentElement.getAttribute('data-theme')).toBe('light');
+    expect(switchButton('Light')).toHaveAttribute('aria-pressed', 'true');
+    expect(window.localStorage.getItem('budgetgate.theme')).toBe('light');
+    first.unmount();
+
+    document.documentElement.removeAttribute('data-theme');
+    render(<App />);
+    expect(document.documentElement.getAttribute('data-theme')).toBe('light');
+    expect(switchButton('Light')).toHaveAttribute('aria-pressed', 'true');
+
+    fireEvent.click(switchButton('Dark'));
+    expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
+    expect(window.localStorage.getItem('budgetgate.theme')).toBe('dark');
+  });
+
+  it('goes back to following the system, and forgets the choice', () => {
+    render(<App />);
+    fireEvent.click(switchButton('Light'));
+    fireEvent.click(switchButton('System'));
+    expect(window.localStorage.getItem('budgetgate.theme')).toBeNull();
+    expect(switchButton('System')).toHaveAttribute('aria-pressed', 'true');
   });
 });

@@ -6,10 +6,10 @@ import type { Snapshot } from '../api';
 function SingleSnapshotGuide({ snapshot }: { snapshot: Snapshot }) {
   const generated = snapshot.generated_at || 'not recorded';
   return (
-    <div role="note" aria-label="Single snapshot" className="glass-panel p-6 mb-8 border border-[#00ff9d]/40 bg-[#00ff9d]/5 flex items-start gap-4">
-      <Info className="w-6 h-6 text-[#00ff9d] shrink-0" />
-      <div className="text-xs text-[#00ff9d]/80 leading-relaxed space-y-2">
-        <h2 className="text-sm font-bold text-[#00ff9d] tracking-widest uppercase">Single snapshot</h2>
+    <div role="note" aria-label="Single snapshot" className="glass-panel p-6 mb-8 border border-accent/40 bg-accent/5 flex items-start gap-4">
+      <Info className="w-6 h-6 text-accent shrink-0" />
+      <div className="text-xs text-soft leading-relaxed space-y-2">
+        <h2 className="text-sm font-bold text-accent tracking-widest uppercase">Single snapshot</h2>
         <p>
           These numbers are one measurement, not a history: CPU instructions, read/write bytes and footprint
           entries are the resources each function used in a single run on {snapshot.network || 'an unknown network'}{' '}

@@ -1,23 +1,27 @@
 import { Activity, BookOpen } from 'lucide-react';
 import SourceForm from './SourceForm';
+import ThemeSwitch from './ThemeSwitch';
+import type { ThemeChoice } from '../theme';
 
 interface HeaderProps {
   onApplySource: (url: string) => void;
   recentSources: string[];
   onRemoveRecent: (url: string) => void;
   onClearRecent: () => void;
+  themeChoice: ThemeChoice;
+  onThemeChange: (choice: ThemeChoice) => void;
 }
 
-function Header({ onApplySource, recentSources, onRemoveRecent, onClearRecent }: HeaderProps) {
+function Header({ onApplySource, recentSources, onRemoveRecent, onClearRecent, themeChoice, onThemeChange }: HeaderProps) {
   return (
     <header className="mb-10 flex flex-col md:flex-row items-start md:items-center justify-between pb-6 gap-6 glass-panel p-6 relative">
       <div className="flex items-center gap-4 relative z-10 min-w-0 max-w-full md:shrink-0">
-        <div className="shrink-0 bg-[#00ff9d]/10 p-3 border border-[#00ff9d]/30 shadow-[0_0_15px_rgba(0,255,157,0.3)]">
-          <Activity className="w-8 h-8 text-[#00ff9d]" />
+        <div className="shrink-0 bg-accent/10 p-3 border border-accent/30 shadow-[0_0_15px_color-mix(in_srgb,var(--accent)_30%,transparent)]">
+          <Activity className="w-8 h-8 text-accent" />
         </div>
         <div className="min-w-0">
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-wider sm:tracking-widest break-words text-[#00ff9d] uppercase" style={{ textShadow: '0 0 10px rgba(0,255,157,0.5)' }}>SYS.BudgetGate</h1>
-          <p className="text-xs text-[#00ff9d]/70 font-mono tracking-widest uppercase mt-1">Soroban Resource Monitor_v2.0</p>
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-wider sm:tracking-widest break-words text-accent uppercase" style={{ textShadow: '0 0 10px color-mix(in srgb, var(--accent) 50%, transparent)' }}>SYS.BudgetGate</h1>
+          <p className="text-xs text-soft font-mono tracking-widest uppercase mt-1">Soroban Resource Monitor_v2.0</p>
         </div>
       </div>
 
@@ -31,6 +35,8 @@ function Header({ onApplySource, recentSources, onRemoveRecent, onClearRecent }:
           <BookOpen className="w-4 h-4" />
           READ DOCS
         </a>
+
+        <ThemeSwitch choice={themeChoice} onChoose={onThemeChange} />
 
         <SourceForm onApply={onApplySource} recentSources={recentSources} onRemoveRecent={onRemoveRecent} onClearRecent={onClearRecent} />
       </div>

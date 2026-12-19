@@ -45,8 +45,8 @@ function MoverList({
   onSelect: (name: string) => void;
 }) {
   const isRise = tone === 'rise';
-  const accent = isRise ? 'text-[#ff0080]' : 'text-[#00ff9d]';
-  const border = isRise ? 'border-[#ff0080]' : 'border-[#00ff9d]/50';
+  const accent = isRise ? 'text-alert' : 'text-accent';
+  const border = isRise ? 'border-alert' : 'border-accent/50';
   const Icon = isRise ? ArrowUpRight : ArrowDownRight;
 
   return (
@@ -56,7 +56,7 @@ function MoverList({
         {title}
       </h3>
       {items.length === 0 ? (
-        <p className="text-xs text-[#00ff9d]/60">{emptyText}</p>
+        <p className="text-xs text-dim">{emptyText}</p>
       ) : (
         <ul className="space-y-2">
           {items.map(m => (
@@ -67,14 +67,14 @@ function MoverList({
               <button
                 type="button"
                 onClick={() => onSelect(m.name)}
-                className="text-[#00ff9d] font-bold hover:underline text-left truncate"
+                className="text-accent font-bold hover:underline text-left truncate"
                 aria-label={`Show history of ${m.name}`}
               >
                 {m.name}
               </button>
               <span className={`${accent} whitespace-nowrap font-bold`}>
                 {formatDelta(m.delta)}{' '}
-                <span className="text-[#00ff9d]/60 font-normal">({formatPct(m.pctChange)})</span>
+                <span className="text-dim font-normal">({formatPct(m.pctChange)})</span>
               </span>
             </li>
           ))}
@@ -104,41 +104,41 @@ function TopMovers({ snapshots, onSelect }: TopMoversProps) {
   return (
     <section
       aria-label="Top movers"
-      className="glass-panel p-6 mb-8 font-mono border border-[#00ff9d]/30"
+      className="glass-panel p-6 mb-8 font-mono border border-accent/30"
     >
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-4">
-        <div className="flex items-center gap-2 text-[#00ff9d]">
+        <div className="flex items-center gap-2 text-accent">
           <Activity className="w-5 h-5" />
           <h2 className="text-sm font-bold tracking-widest uppercase">Top movers</h2>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          <label className="text-[10px] text-[#00ff9d]/70 uppercase tracking-widest flex items-center gap-2">
+          <label className="text-[10px] text-soft uppercase tracking-widest flex items-center gap-2">
             Metric
             <select
               aria-label="Mover metric"
               value={metric}
               onChange={(e) => setMetric(e.target.value as MetricKey)}
-              className="glass-input text-[#00ff9d] text-xs px-2 py-1 outline-none cursor-pointer font-mono bg-[#030303]"
+              className="glass-input text-accent text-xs px-2 py-1 outline-none cursor-pointer font-mono bg-surface"
             >
               {METRIC_KEYS.map(key => (
-                <option key={key} value={key} className="bg-[#030303]">
+                <option key={key} value={key} className="bg-surface">
                   {METRIC_LABELS[key]}
                 </option>
               ))}
             </select>
           </label>
 
-          <label className="text-[10px] text-[#00ff9d]/70 uppercase tracking-widest flex items-center gap-2">
+          <label className="text-[10px] text-soft uppercase tracking-widest flex items-center gap-2">
             Period
             <select
               aria-label="Mover period"
               value={period}
               onChange={(e) => setPeriod(e.target.value as MoverPeriod)}
-              className="glass-input text-[#00ff9d] text-xs px-2 py-1 outline-none cursor-pointer font-mono bg-[#030303]"
+              className="glass-input text-accent text-xs px-2 py-1 outline-none cursor-pointer font-mono bg-surface"
             >
               {PERIOD_LABELS.map(p => (
-                <option key={p.value} value={p.value} className="bg-[#030303]">
+                <option key={p.value} value={p.value} className="bg-surface">
                   {p.label}
                 </option>
               ))}
@@ -165,7 +165,7 @@ function TopMovers({ snapshots, onSelect }: TopMoversProps) {
       </div>
 
       {excludedCount > 0 && (
-        <p className="text-[10px] text-[#00ff9d]/60 uppercase mt-4">
+        <p className="text-[10px] text-dim uppercase mt-4">
           {excludedCount} {excludedCount === 1 ? 'function' : 'functions'} without a comparable earlier value excluded.
         </p>
       )}

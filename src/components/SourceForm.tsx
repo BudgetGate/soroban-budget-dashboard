@@ -71,7 +71,7 @@ function SourceForm({ onApply, recentSources, onRemoveRecent, onClearRecent }: S
           aria-autocomplete="list"
           aria-activedescendant={recentListOpen && activeRecent >= 0 ? `recent-source-${activeRecent}` : undefined}
           autoComplete="off"
-          className="bg-transparent px-4 py-3 outline-none text-xs w-full text-[#00ff9d] placeholder:text-[#00ff9d]/30 font-mono"
+          className="bg-transparent px-4 py-3 outline-none text-xs w-full text-accent placeholder:text-dim font-mono"
           value={url}
           onChange={(e) => setUrl(e.target.value)}
           onFocus={() => {
@@ -88,16 +88,16 @@ function SourceForm({ onApply, recentSources, onRemoveRecent, onClearRecent }: S
         />
         <button
           onClick={() => onApply(url)}
-          className="glass-button px-4 py-3 flex items-center justify-center font-medium border-l border-[#00ff9d]/40"
+          className="glass-button px-4 py-3 flex items-center justify-center font-medium border-l border-accent/40"
           aria-label="Refresh Data"
         >
           <RefreshCw className="w-4 h-4" />
         </button>
       </div>
       {recentListOpen && (
-        <div className="absolute left-0 right-0 mt-2 z-50 border border-[#00ff9d]/40 p-2 font-mono shadow-[0_0_20px_rgba(0,255,157,0.15)]" style={{ backgroundColor: '#030303' }}>
+        <div className="absolute left-0 right-0 mt-2 z-50 border border-accent/40 p-2 font-mono shadow-[0_0_20px_color-mix(in_srgb,var(--accent)_15%,transparent)]" style={{ backgroundColor: 'var(--surface)' }}>
           <div className="flex items-center justify-between gap-2 px-2 py-1">
-            <p id="recent-sources-heading" className="text-[10px] uppercase tracking-widest text-[#00ff9d]/70">Recent data sources</p>
+            <p id="recent-sources-heading" className="text-[10px] uppercase tracking-widest text-soft">Recent data sources</p>
             <button
               type="button"
               onClick={() => {
@@ -105,7 +105,7 @@ function SourceForm({ onApply, recentSources, onRemoveRecent, onClearRecent }: S
                 closeRecent();
               }}
               onMouseDown={(event) => event.preventDefault()}
-              className="text-[10px] uppercase tracking-widest text-[#ff0080] hover:underline"
+              className="text-[10px] uppercase tracking-widest text-alert hover:underline"
             >
               Clear all
             </button>
@@ -118,7 +118,7 @@ function SourceForm({ onApply, recentSources, onRemoveRecent, onClearRecent }: S
             className="mt-1 max-h-64 overflow-y-auto"
           >
             {recentSources.map((item, index) => (
-              <li key={item} role="presentation" className={`flex items-center gap-1 ${index === activeRecent ? 'bg-[#00ff9d]/15' : ''}`}>
+              <li key={item} role="presentation" className={`flex items-center gap-1 ${index === activeRecent ? 'bg-accent/15' : ''}`}>
                 <button
                   type="button"
                   id={`recent-source-${index}`}
@@ -127,7 +127,7 @@ function SourceForm({ onApply, recentSources, onRemoveRecent, onClearRecent }: S
                   onClick={() => selectRecentSource(item)}
                   onMouseDown={(event) => event.preventDefault()}
                   title={item}
-                  className="min-w-0 flex-1 truncate text-left px-2 py-2 text-xs text-[#00ff9d] hover:text-white"
+                  className="min-w-0 flex-1 truncate text-left px-2 py-2 text-xs text-accent hover:text-ink"
                 >
                   {item}
                 </button>
@@ -139,14 +139,14 @@ function SourceForm({ onApply, recentSources, onRemoveRecent, onClearRecent }: S
                     setActiveRecent(-1);
                   }}
                   onMouseDown={(event) => event.preventDefault()}
-                  className="shrink-0 p-2 text-[#00ff9d]/60 hover:text-[#ff0080]"
+                  className="shrink-0 p-2 text-dim hover:text-alert"
                 >
                   <X className="w-3 h-3" />
                 </button>
               </li>
             ))}
           </ul>
-          <p id="recent-sources-note" className="text-[10px] text-[#00ff9d]/50 px-2 pt-2 border-t border-[#00ff9d]/10 leading-relaxed">
+          <p id="recent-sources-note" className="text-[10px] text-dim px-2 pt-2 border-t border-accent/10 leading-relaxed">
             Stored only in this browser. Sources with a user name, password or token-like query are not saved.
           </p>
         </div>

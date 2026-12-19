@@ -66,7 +66,7 @@ function readStoredGrouping(sourceKey: string): '' | FunctionGroupSeparator {
   }
 }
 
-const th = 'px-4 py-3 text-left text-[10px] font-bold uppercase tracking-widest text-[#00ff9d]/70 whitespace-nowrap';
+const th = 'px-4 py-3 text-left text-[10px] font-bold uppercase tracking-widest text-soft whitespace-nowrap';
 const td = 'px-4 py-3 text-xs whitespace-nowrap';
 
 function MetricCell({ row, metric }: { row: FunctionRow; metric: MetricKey }) {
@@ -74,11 +74,11 @@ function MetricCell({ row, metric }: { row: FunctionRow; metric: MetricKey }) {
   const change = formatChange(row.changePct[metric]);
   const up = (row.changePct[metric] ?? 0) > 0;
   return (
-    <td className={`${td} text-right ${value === null ? 'text-[#00ff9d]/40' : 'text-white'}`}>
+    <td className={`${td} text-right ${value === null ? 'text-dim' : 'text-ink'}`}>
       {formatValue(value)}
       {change && (
         // The sign carries the direction; color only repeats it.
-        <span className={`ml-2 ${up ? 'text-[#ff0080]' : 'text-[#00ff9d]/60'}`}>{change}</span>
+        <span className={`ml-2 ${up ? 'text-alert' : 'text-dim'}`}>{change}</span>
       )}
     </td>
   );
@@ -98,7 +98,7 @@ function SummaryTable({
       <table className="w-full border-collapse font-mono">
         <caption className="sr-only">{caption}</caption>
         <thead>
-          <tr className="border-b border-[#00ff9d]/20">
+          <tr className="border-b border-accent/20">
             <th className={th} scope="col">Function</th>
             <th className={th} scope="col">Measured at</th>
             {COLUMNS.map(c => <th key={c.key} className={`${th} text-right`} scope="col">{c.label}</th>)}
@@ -107,29 +107,29 @@ function SummaryTable({
         </thead>
         <tbody>
           {summaries.map(({ name, latest, inLatestSnapshot }) => (
-            <tr key={name} className="border-b border-[#00ff9d]/10 hover:bg-[#00ff9d]/5">
+            <tr key={name} className="border-b border-accent/10 hover:bg-accent/5">
               <th className={`${td} text-left`} scope="row">
                 <button
                   type="button"
                   onClick={() => onSelect(name)}
-                  className="flex items-center gap-1 text-[#00ff9d] font-bold hover:underline"
+                  className="flex items-center gap-1 text-accent font-bold hover:underline"
                   aria-label={`Show history of ${name}`}
                 >
                   {name}
                   <ChevronRight className="w-3 h-3" />
                 </button>
               </th>
-              <td className={`${td} text-[#00ff9d]/70`}>
+              <td className={`${td} text-soft`}>
                 {formatCommit(latest.commit)}
-                {!inLatestSnapshot && <span className="ml-2 text-[#ff0080] uppercase">not in latest snapshot</span>}
+                {!inLatestSnapshot && <span className="ml-2 text-alert uppercase">not in latest snapshot</span>}
               </td>
               {latest.present ? (
                 <>
                   {COLUMNS.map(c => <MetricCell key={c.key} row={latest} metric={c.key} />)}
-                  <td className={`${td} text-right text-[#00ff9d]/70`}>{formatCap(latest.pctOfNetworkCap)}</td>
+                  <td className={`${td} text-right text-soft`}>{formatCap(latest.pctOfNetworkCap)}</td>
                 </>
               ) : (
-                <td className={`${td} text-[#ff0080] uppercase`} colSpan={COLUMNS.length + 1}>{REPEATED_NOTE}</td>
+                <td className={`${td} text-alert uppercase`} colSpan={COLUMNS.length + 1}>{REPEATED_NOTE}</td>
               )}
             </tr>
           ))}
@@ -171,18 +171,18 @@ function FunctionsTableView({ summaries, onSelect, sourceKey }: FunctionsTablePr
   };
 
   return (
-    <section className="p-6 bg-black/40 border-t border-[#00ff9d]/20" aria-label="Functions">
+    <section className="p-6 bg-surface/40 border-t border-accent/20" aria-label="Functions">
       <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-4 mb-4">
         <div>
-          <h3 className="text-sm font-bold text-[#00ff9d] uppercase tracking-widest mb-1 flex items-center gap-2">
+          <h3 className="text-sm font-bold text-accent uppercase tracking-widest mb-1 flex items-center gap-2">
             <ListTree className="w-4 h-4" /> Functions
           </h3>
-          <p className="text-[10px] text-[#00ff9d]/50 uppercase">
+          <p className="text-[10px] text-dim uppercase">
             Latest measurement of each function, with the change since its previous one. Select a function for its full history.
           </p>
         </div>
         <div className="shrink-0">
-          <label htmlFor="function-grouping" className="block text-xs text-[#00ff9d] font-bold uppercase tracking-widest mb-1">
+          <label htmlFor="function-grouping" className="block text-xs text-accent font-bold uppercase tracking-widest mb-1">
             Group by contract
           </label>
           <select
@@ -190,15 +190,15 @@ function FunctionsTableView({ summaries, onSelect, sourceKey }: FunctionsTablePr
             value={separator}
             onChange={event => handleGroupingChange(event.target.value)}
             aria-describedby="function-grouping-hint"
-            className="glass-input text-[#00ff9d] text-xs block w-full lg:w-56 p-2 outline-none cursor-pointer font-mono"
+            className="glass-input text-accent text-xs block w-full lg:w-56 p-2 outline-none cursor-pointer font-mono"
           >
             {GROUPING_OPTIONS.map(option => (
-              <option key={option.value || 'off'} value={option.value} className="bg-[#030303]">
+              <option key={option.value || 'off'} value={option.value} className="bg-surface">
                 {option.label}
               </option>
             ))}
           </select>
-          <p id="function-grouping-hint" className="text-[10px] text-[#00ff9d]/50 mt-1 max-w-56">
+          <p id="function-grouping-hint" className="text-[10px] text-dim mt-1 max-w-56">
             Inferred from function names; display only. Remembered for this data source.
           </p>
         </div>
@@ -209,25 +209,25 @@ function FunctionsTableView({ summaries, onSelect, sourceKey }: FunctionsTablePr
       ) : (
         <div className="space-y-4">
           {grouped.groups.map(group => (
-            <details key={group.name} open className="border border-[#00ff9d]/20 bg-[#00ff9d]/5">
-              <summary className="cursor-pointer px-4 py-3 text-xs text-[#00ff9d] hover:bg-[#00ff9d]/10">
+            <details key={group.name} open className="border border-accent/20 bg-accent/5">
+              <summary className="cursor-pointer px-4 py-3 text-xs text-accent hover:bg-accent/10">
                 <span className="font-bold">{group.name}</span>
-                <span className="text-[#00ff9d]/60"> · {functionCount(group.summaries.length)} · {largestChangeText(group)}</span>
+                <span className="text-dim"> · {functionCount(group.summaries.length)} · {largestChangeText(group)}</span>
               </summary>
               <SummaryTable summaries={group.summaries} onSelect={onSelect} caption={`Functions in ${group.name}`} />
             </details>
           ))}
           {grouped.ungrouped.length > 0 && (
-            <details open className="border border-[#00ff9d]/20">
-              <summary className="cursor-pointer px-4 py-3 text-xs text-[#00ff9d] hover:bg-[#00ff9d]/10">
+            <details open className="border border-accent/20">
+              <summary className="cursor-pointer px-4 py-3 text-xs text-accent hover:bg-accent/10">
                 <span className="font-bold">Ungrouped functions</span>
-                <span className="text-[#00ff9d]/60"> · {functionCount(grouped.ungrouped.length)}</span>
+                <span className="text-dim"> · {functionCount(grouped.ungrouped.length)}</span>
               </summary>
               <SummaryTable summaries={grouped.ungrouped} onSelect={onSelect} caption="Functions without a group" />
             </details>
           )}
           {grouped.groups.length === 0 && grouped.ungrouped.length === 0 && (
-            <p className="text-xs text-[#00ff9d]/60">No functions to group.</p>
+            <p className="text-xs text-dim">No functions to group.</p>
           )}
         </div>
       )}
@@ -245,13 +245,13 @@ interface FunctionHistoryTableProps {
 function FunctionHistoryTableView({ name, rows, onBack }: FunctionHistoryTableProps) {
   const newestFirst = [...rows].reverse();
   return (
-    <section className="p-6 bg-black/40 border-t border-[#00ff9d]/20" aria-label={`History of ${name}`}>
+    <section className="p-6 bg-surface/40 border-t border-accent/20" aria-label={`History of ${name}`}>
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
         <div>
-          <h3 className="text-sm font-bold text-[#00ff9d] uppercase tracking-widest mb-1 flex items-center gap-2">
+          <h3 className="text-sm font-bold text-accent uppercase tracking-widest mb-1 flex items-center gap-2">
             <History className="w-4 h-4" /> History: <span className="normal-case">{name}</span>
           </h3>
-          <p className="text-[10px] text-[#00ff9d]/50 uppercase">
+          <p className="text-[10px] text-dim uppercase">
             Newest first. Changes are against the previous snapshot that contained this function.
           </p>
         </div>
@@ -262,7 +262,7 @@ function FunctionHistoryTableView({ name, rows, onBack }: FunctionHistoryTablePr
       <div className="overflow-x-auto">
         <table className="w-full border-collapse font-mono">
           <thead>
-            <tr className="border-b border-[#00ff9d]/20">
+            <tr className="border-b border-accent/20">
               <th className={th} scope="col">Commit</th>
               <th className={th} scope="col">Generated</th>
               {COLUMNS.map(c => <th key={c.key} className={`${th} text-right`} scope="col">{c.label}</th>)}
@@ -271,16 +271,16 @@ function FunctionHistoryTableView({ name, rows, onBack }: FunctionHistoryTablePr
           </thead>
           <tbody>
             {newestFirst.map((row, i) => (
-              <tr key={`${row.commit}-${i}`} className="border-b border-[#00ff9d]/10">
-                <th className={`${td} text-left text-[#00ff9d] font-bold`} scope="row">{formatCommit(row.commit)}</th>
-                <td className={`${td} text-[#00ff9d]/70`}>{row.generatedAt ? new Date(row.generatedAt).toLocaleString() : 'not recorded'}</td>
+              <tr key={`${row.commit}-${i}`} className="border-b border-accent/10">
+                <th className={`${td} text-left text-accent font-bold`} scope="row">{formatCommit(row.commit)}</th>
+                <td className={`${td} text-soft`}>{row.generatedAt ? new Date(row.generatedAt).toLocaleString() : 'not recorded'}</td>
                 {row.present ? (
                   <>
                     {COLUMNS.map(c => <MetricCell key={c.key} row={row} metric={c.key} />)}
-                    <td className={`${td} text-right text-[#00ff9d]/70`}>{formatCap(row.pctOfNetworkCap)}</td>
+                    <td className={`${td} text-right text-soft`}>{formatCap(row.pctOfNetworkCap)}</td>
                   </>
                 ) : (
-                  <td className={`${td} text-[#ff0080] uppercase`} colSpan={COLUMNS.length + 1}>
+                  <td className={`${td} text-alert uppercase`} colSpan={COLUMNS.length + 1}>
                     {row.repeated ? REPEATED_NOTE : 'Not in this snapshot'}
                   </td>
                 )}
