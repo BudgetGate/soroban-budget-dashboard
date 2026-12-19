@@ -1,6 +1,6 @@
 import { cloneElement, isValidElement } from 'react';
 import type { ComponentProps } from 'react';
-import { render, screen, fireEvent, within, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, within, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import App from './App';
@@ -967,5 +967,81 @@ describe('Dashboard App UI Component', () => {
       const changes = await screen.findByRole('region', { name: 'Function changes' });
       expect(within(changes).getByText('No functions were added or removed across the recorded commits.')).toBeInTheDocument();
     });
+  });
+});
+
+describe('page title and icon', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.localStorage.clear();
+  });
+
+  const icon = () => document.querySelector<HTMLLinkElement>('link[rel~="icon"]')!.href;
+  const clearHistory: SnapshotHistory = { snapshots: [snapshot('aaaaaaa', [fn('bump', 100)]), snapshot('bbbbbbb', [fn('bump', 100)])] };
+  const regressionHistory: SnapshotHistory = { snapshots: [snapshot('aaaaaaa', [fn('bump', 100)]), snapshot('bbbbbbb', [fn('bump', 200)])] };
+  const loadSource = (url: string) => {
+    fireEvent.change(screen.getByPlaceholderText('DATASOURCE_URL'), { target: { value: url } });
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh Data' }));
+  };
+
+  it('names the sample data, its state and the selected function', async () => {
+    fetchHistory.mockResolvedValue(regressionHistory);
+    render(<App />);
+    await screen.findByText('RESOURCE_TELEMETRY');
+
+    expect(document.title).toBe('Regression: Sample data — Budget Gate');
+    expect(document.querySelectorAll('link[rel~="icon"]')).toHaveLength(1);
+    const regressionIcon = icon();
+
+    fireEvent.click(within(screen.getByRole('region', { name: 'Functions' })).getByRole('button', { name: 'Show history of bump' }));
+    expect(document.title).toBe('Regression: Sample data · bump — Budget Gate');
+    expect(icon()).toBe(regressionIcon);
+  });
+
+  it('follows the source, and never shows a token from its address', async () => {
+    fetchHistory.mockResolvedValue(clearHistory);
+    render(<App />);
+    await screen.findByText('RESOURCE_TELEMETRY');
+
+    loadSource('https://raw.githubusercontent.com/owner/repo/main/history.json?token=ghp_abcdefghijklmnopqrstuvwxyz0123456789');
+    await waitFor(() => expect(document.title).toBe('Clear: owner/repo — Budget Gate'));
+    expect(document.title).not.toContain('ghp_');
+  });
+
+  it('has its own title and icon while loading, on an error and when rate limited', async () => {
+    let finish: (history: SnapshotHistory) => void = () => {};
+    fetchHistory.mockImplementationOnce(() => new Promise<SnapshotHistory>(resolve => { finish = resolve; }));
+    render(<App />);
+    expect(document.title).toBe('Loading: Sample data — Budget Gate');
+    const loadingIcon = icon();
+    await act(async () => finish(clearHistory));
+    expect(document.title).toBe('Clear: Sample data — Budget Gate');
+    expect(icon()).not.toBe(loadingIcon);
+
+    fetchHistory.mockRejectedValueOnce(new Error('Not found'));
+    loadSource('https://example.com/history.json');
+    await waitFor(() => expect(document.title).toBe('Error: history.json (example.com) — Budget Gate'));
+
+    fetchHistory.mockRejectedValueOnce(new api.RateLimitError('rate limited', new Date('2026-12-19T12:00:00Z')));
+    loadSource('github://owner/repo/main/history.json');
+    await waitFor(() => expect(document.title).toBe('Rate limited: owner/repo — Budget Gate'));
+  });
+
+  it('marks a reload whose state changed', async () => {
+    fetchHistory.mockResolvedValue(clearHistory);
+    render(<App />);
+    await screen.findByText('RESOURCE_TELEMETRY');
+    const clearIcon = icon();
+
+    fetchHistory.mockResolvedValue(regressionHistory);
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh Data' }));
+    await waitFor(() => expect(document.title).toBe('Now regression: Sample data — Budget Gate'));
+    const changedIcon = icon();
+    expect(changedIcon).not.toBe(clearIcon);
+
+    // The same state again is no longer a change.
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh Data' }));
+    await waitFor(() => expect(document.title).toBe('Regression: Sample data — Budget Gate'));
+    expect(icon()).not.toBe(changedIcon);
   });
 });

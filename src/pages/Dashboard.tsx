@@ -21,6 +21,8 @@ import SingleSnapshotGuide from '../components/SingleSnapshotGuide';
 import { capRuleApplies, findTrends } from '../trends';
 import { clearRecentSources, forgetRecentSource, loadRecentSources, rememberRecentSource } from '../recentSources';
 import { useHistory } from '../useHistory';
+import { usePageTitle } from '../usePageTitle';
+import type { PageState } from '../pageTitle';
 import type { FetchInfo, HistoryState } from '../useHistory';
 import type { MetricSeries } from '../components/MetricChart';
 
@@ -332,6 +334,23 @@ function Dashboard() {
   }
   const removeRecent = useCallback((url: string) => setRecentSources(current => forgetRecentSource(url, current)), []);
   const clearRecent = useCallback(() => setRecentSources(clearRecentSources()), []);
+
+  // The tab's title and icon follow the source, the selection and the regression state, as the
+  // regression card reads it.
+  const pageState = useMemo((): PageState => {
+    switch (state.status) {
+      case 'ready': {
+        const { snapshots } = state.history;
+        if (snapshots.length < 2) return 'one-snapshot';
+        return hasCpuRegression(snapshots) ? 'regression' : 'clear';
+      }
+      case 'empty': return 'empty';
+      case 'rate-limited': return 'rate-limited';
+      case 'failed': return 'failed';
+      case 'loading': return 'loading';
+    }
+  }, [state]);
+  usePageTitle(pageState, source, selection);
 
   const content = (current: HistoryState) => {
     switch (current.status) {
