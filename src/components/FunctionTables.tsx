@@ -239,10 +239,12 @@ interface FunctionHistoryTableProps {
   name: string;
   rows: FunctionRow[];
   onBack: () => void;
+  // The reader's notes by commit (first seven characters).
+  commitNotes?: Record<string, string>;
 }
 
 // Every snapshot's measurement of one function, newest first, so a jump can be traced to its commit.
-function FunctionHistoryTableView({ name, rows, onBack }: FunctionHistoryTableProps) {
+function FunctionHistoryTableView({ name, rows, onBack, commitNotes }: FunctionHistoryTableProps) {
   const newestFirst = [...rows].reverse();
   return (
     <section className="p-6 bg-black/40 border-t border-[#00ff9d]/20" aria-label={`History of ${name}`}>
@@ -267,6 +269,7 @@ function FunctionHistoryTableView({ name, rows, onBack }: FunctionHistoryTablePr
               <th className={th} scope="col">Generated</th>
               {COLUMNS.map(c => <th key={c.key} className={`${th} text-right`} scope="col">{c.label}</th>)}
               <th className={`${th} text-right`} scope="col">Of network cap</th>
+              <th className={th} scope="col">Your note</th>
             </tr>
           </thead>
           <tbody>
@@ -284,6 +287,7 @@ function FunctionHistoryTableView({ name, rows, onBack }: FunctionHistoryTablePr
                     {row.repeated ? REPEATED_NOTE : 'Not in this snapshot'}
                   </td>
                 )}
+                <td className="px-4 py-3 text-xs min-w-48 max-w-80 whitespace-normal break-words text-[#00ff9d]/80">{commitNotes?.[row.commit] ?? ''}</td>
               </tr>
             ))}
           </tbody>

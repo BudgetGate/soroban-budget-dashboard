@@ -19,6 +19,8 @@ interface MetricChartProps {
   bases?: Record<string, RelativeBase>;
   // Fit the vertical axis to the data instead of starting it at 0, for a section of the history.
   fitAxis?: boolean;
+  // The reader's notes by commit (first seven characters), drawn where the commit is in the data.
+  commitNotes?: Record<string, string>;
 }
 
 const compact = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 });
@@ -42,8 +44,9 @@ function textAlternative(data: SeriesRow[], s: MetricSeries, unit: string, bases
   return `${s.name}: ${(first[s.key] as number).toLocaleString()} ${unit} at ${first.commit}, ${(last[s.key] as number).toLocaleString()} ${unit} at ${last.commit}.`;
 }
 
-function MetricChart({ title, unit, data, series, bases, fitAxis }: MetricChartProps) {
+function MetricChart({ title, unit, data, series, bases, fitAxis, commitNotes }: MetricChartProps) {
   const relative = bases !== undefined;
+  const noted = commitNotes ? data.filter(point => commitNotes[point.commit] !== undefined).map(point => ({ commit: point.commit, text: commitNotes[point.commit] })) : [];
   const reported = relative
     ? series.some(s => bases[s.key]?.status !== 'unreported')
     : data.some(point => series.some(s => typeof point[s.key] === 'number'));
@@ -100,6 +103,7 @@ function MetricChart({ title, unit, data, series, bases, fitAxis }: MetricChartP
                   }}
                   itemStyle={{ color: '#ffffff', padding: '4px 0', fontSize: '12px' }}
                   labelStyle={{ color: '#00ff9d', marginBottom: '8px', fontWeight: 'bold', fontSize: '12px' }}
+                  labelFormatter={(label) => (commitNotes?.[String(label)] !== undefined ? `${label}: ${commitNotes[String(label)]}` : String(label))}
                   formatter={(value) => {
                     const n = Number(value);
                     if (!relative) return `${n.toLocaleString()} ${unit}`;
@@ -107,6 +111,9 @@ function MetricChart({ title, unit, data, series, bases, fitAxis }: MetricChartP
                   }}
                   cursor={{ stroke: 'rgba(0,255,157,0.5)', strokeWidth: 1, strokeDasharray: '4 4' }}
                 />
+                {noted.map(n => (
+                  <ReferenceLine key={`note-${n.commit}`} x={n.commit} stroke="#ff0080" strokeDasharray="3 3" label={{ value: 'note', position: 'insideTopLeft', fill: '#ff0080', fontSize: 10, fontFamily: 'monospace' }} />
+                ))}
                 {relative && (
                   <ReferenceLine
                     y={0}
@@ -138,6 +145,11 @@ function MetricChart({ title, unit, data, series, bases, fitAxis }: MetricChartP
               </LineChart>
             </ResponsiveContainer>
           </div>
+          {noted.length > 0 && (
+            <ul aria-label={`${title} notes`} className="mt-3 space-y-1 text-[10px] text-[#00ff9d]/80">
+              {noted.map(n => <li key={n.commit} className="break-words"><span className="text-[#ff0080] font-bold">Note on {n.commit}:</span> {n.text}</li>)}
+            </ul>
+          )}
           {notes.map(note => (
             <p key={note} className="text-[10px] text-[#00ff9d]/70 uppercase mt-2">{note}</p>
           ))}

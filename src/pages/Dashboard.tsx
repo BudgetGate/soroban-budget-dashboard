@@ -21,6 +21,9 @@ import SingleSnapshotGuide from '../components/SingleSnapshotGuide';
 import { capRuleApplies, findTrends } from '../trends';
 import { clearRecentSources, forgetRecentSource, loadRecentSources, rememberRecentSource } from '../recentSources';
 import { useHistory } from '../useHistory';
+import { useNotes } from '../useNotes';
+import { shortCommit } from '../notes';
+import CommitNotes from '../components/CommitNotes';
 import type { FetchInfo, HistoryState } from '../useHistory';
 import type { MetricSeries } from '../components/MetricChart';
 
@@ -120,6 +123,12 @@ function HistoryView({ history, fetchInfo, isSample, selection, onSelectionChang
   const toggleCompared = (name: string) =>
     onSelectionChange(selection.includes(name) ? selection.filter(n => n !== name) : [...selection, name].slice(0, MAX_COMPARED));
   const tableResetKey = useMemo(() => ({ history, selection }), [history, selection]);
+  // The reader's own notes on commits, for this source.
+  const { notes, saved: notesSaved, setNote, merge: importNotes } = useNotes(sourceKey);
+  const noteCommits = useMemo(
+    () => snapshots.map(s => ({ commit: shortCommit(s.commit_sha), generatedAt: s.generated_at })).reverse(),
+    [snapshots]
+  );
 
   return (
     <div className="animate-in fade-in slide-in-from-bottom-4 duration-700 ease-out fill-mode-both">
@@ -159,6 +168,8 @@ function HistoryView({ history, fetchInfo, isSample, selection, onSelectionChang
       <TopMovers snapshots={snapshots} onSelect={onSelect} />
 
       <FunctionChanges snapshots={snapshots} onSelect={onSelect} />
+
+      <CommitNotes commits={noteCommits} notes={notes} saved={notesSaved} onSetNote={setNote} onImport={importNotes} />
 
       {/* Charts Section */}
       <div className="glass-panel overflow-hidden">
@@ -249,7 +260,7 @@ function HistoryView({ history, fetchInfo, isSample, selection, onSelectionChang
         {selectedFunction === null ? (
           comparison.map(c => (
             <ErrorBoundary key={c.key} level="section" sectionName={`${c.title} chart`} resetKey={history}>
-              <MetricChart title={c.title} unit={c.unit} data={c.data} series={c.series} bases={c.bases} fitAxis={zoomed} />
+              <MetricChart title={c.title} unit={c.unit} data={c.data} series={c.series} bases={c.bases} fitAxis={zoomed} commitNotes={notes} />
             </ErrorBoundary>
           ))
         ) : stacked ? (
@@ -267,7 +278,7 @@ function HistoryView({ history, fetchInfo, isSample, selection, onSelectionChang
               data={shownData}
               series={CPU_SERIES}
               bases={bases}
-              fitAxis={zoomed}
+              fitAxis={zoomed} commitNotes={notes}
             />
             </ErrorBoundary>
             <ErrorBoundary level="section" sectionName="Ledger bytes chart" resetKey={history}>
@@ -277,7 +288,7 @@ function HistoryView({ history, fetchInfo, isSample, selection, onSelectionChang
               data={shownData}
               series={BYTES_SERIES}
               bases={bases}
-              fitAxis={zoomed}
+              fitAxis={zoomed} commitNotes={notes}
             />
             </ErrorBoundary>
             <ErrorBoundary level="section" sectionName="Footprint entries chart" resetKey={history}>
@@ -287,7 +298,7 @@ function HistoryView({ history, fetchInfo, isSample, selection, onSelectionChang
               data={shownData}
               series={ENTRIES_SERIES}
               bases={bases}
-              fitAxis={zoomed}
+              fitAxis={zoomed} commitNotes={notes}
             />
             </ErrorBoundary>
           </>
@@ -301,7 +312,7 @@ function HistoryView({ history, fetchInfo, isSample, selection, onSelectionChang
             <FunctionsTable summaries={summaries} onSelect={onSelect} sourceKey={sourceKey} />
           ) : (
             selectedHistories.map(h => (
-              <FunctionHistoryTable key={h.name} name={h.name} rows={h.rows} onBack={showAllFunctions} />
+              <FunctionHistoryTable key={h.name} name={h.name} rows={h.rows} onBack={showAllFunctions} commitNotes={notes} />
             ))
           )}
         </ErrorBoundary>
