@@ -7,10 +7,20 @@ export interface FetchInfo {
   freshUntil: Date;
 }
 
+// At least one snapshot. fetchInfo is null unless the source is a github:// URL.
+export interface ReadyState {
+  status: 'ready';
+  history: SnapshotHistory;
+  fetchInfo: FetchInfo | null;
+}
+
 export type HistoryState =
-  | { status: 'loading' }
-  // At least one snapshot. fetchInfo is null unless the source is a github:// URL.
-  | { status: 'ready'; history: SnapshotHistory; fetchInfo: FetchInfo | null }
+  // previous is the copy already shown, and is set only when the same source is loaded again:
+  // it is still true of that source, so it can stay on the page while a newer one comes. Another
+  // source, a first visit and a retry after an error have nothing that may stand in, so they
+  // have none and the page shows a placeholder instead.
+  | { status: 'loading'; previous?: ReadyState }
+  | ReadyState
   | { status: 'empty' }
   | { status: 'rate-limited'; error: RateLimitError }
   | { status: 'failed'; error: Error };
@@ -33,7 +43,7 @@ export function useHistory(): { source: string; state: HistoryState; load: (sour
   // Every load is a new object, and a result counts only for the load it belongs to, so an old
   // answer can never be shown for a newer request.
   const [request, setRequest] = useState({ source: '' });
-  const [result, setResult] = useState<{ request: object; state: HistoryState } | null>(null);
+  const [result, setResult] = useState<{ request: { source: string }; state: HistoryState } | null>(null);
 
   useEffect(() => {
     let current = true;
@@ -49,5 +59,12 @@ export function useHistory(): { source: string; state: HistoryState; load: (sour
 
   const load = useCallback((source: string) => setRequest({ source }), []);
 
-  return { source: request.source, state: result?.request === request ? result.state : LOADING, load };
+  let state: HistoryState = LOADING;
+  if (result?.request === request) {
+    state = result.state;
+  } else if (result && result.state.status === 'ready' && result.request.source === request.source) {
+    state = { status: 'loading', previous: result.state };
+  }
+
+  return { source: request.source, state, load };
 }

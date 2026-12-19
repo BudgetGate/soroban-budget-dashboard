@@ -76,15 +76,32 @@ describe('useHistory', () => {
     expect(result.current.state).toEqual({ status: 'loading' });
   });
 
-  it('loads the same source again', async () => {
+  it('loads the same source again, keeping the copy already shown meanwhile', async () => {
     const requests = controlledFetches();
     const { result } = renderHook(() => useHistory());
     await act(async () => requests[0].resolve(historyOf('old')));
 
     act(() => result.current.load(''));
-    expect(result.current.state).toEqual({ status: 'loading' });
+    expect(result.current.state).toEqual({
+      status: 'loading',
+      previous: { status: 'ready', history: historyOf('old'), fetchInfo: null },
+    });
     await act(async () => requests[1].resolve(historyOf('new')));
     expect(result.current.state).toMatchObject({ status: 'ready', history: historyOf('new') });
+  });
+
+  it('keeps nothing back for another source, or for a retry of one that failed', async () => {
+    const requests = controlledFetches();
+    const { result } = renderHook(() => useHistory());
+    await act(async () => requests[0].resolve(historyOf('sample')));
+
+    // The sample numbers must not stand in for a real source while it loads.
+    act(() => result.current.load('https://example.test/h.json'));
+    expect(result.current.state).toEqual({ status: 'loading' });
+
+    await act(async () => requests[1].reject(failure));
+    act(() => result.current.load('https://example.test/h.json'));
+    expect(result.current.state).toEqual({ status: 'loading' });
   });
 
   it('ignores an old answer that arrives before the newer one', async () => {

@@ -11,7 +11,8 @@ import MetricChart from '../components/MetricChart';
 import FunctionPicker from '../components/FunctionPicker';
 import StackedChart from '../components/StackedChart';
 import { FunctionHistoryTable, FunctionsTable } from '../components/FunctionTables';
-import { EmptyScreen, ErrorScreen, LoadingScreen, RateLimitedScreen } from '../components/StateScreens';
+import { EmptyScreen, ErrorScreen, RateLimitedScreen } from '../components/StateScreens';
+import { LoadingSkeleton, ReloadingStatus } from '../components/LoadingSkeleton';
 import StatusCards from '../components/StatusCards';
 import TelemetryGuide from '../components/TelemetryGuide';
 import TrendAlerts from '../components/TrendAlerts';
@@ -21,7 +22,7 @@ import SingleSnapshotGuide from '../components/SingleSnapshotGuide';
 import { capRuleApplies, findTrends } from '../trends';
 import { clearRecentSources, forgetRecentSource, loadRecentSources, rememberRecentSource } from '../recentSources';
 import { useHistory } from '../useHistory';
-import type { FetchInfo, HistoryState } from '../useHistory';
+import type { FetchInfo, HistoryState, ReadyState } from '../useHistory';
 import type { MetricSeries } from '../components/MetricChart';
 
 // Defined once so the charts' props stay identical between renders (see MetricChart).
@@ -333,26 +334,34 @@ function Dashboard() {
   const removeRecent = useCallback((url: string) => setRecentSources(current => forgetRecentSource(url, current)), []);
   const clearRecent = useCallback(() => setRecentSources(clearRecentSources()), []);
 
+  // The same wrapper whether the copy is settled or a newer one of the same source is coming,
+  // so reloading keeps the view mounted (its own state, and no entrance animation again) and
+  // only the corner note comes and goes.
+  const historyView = (shown: ReadyState, reloading: boolean) => (
+    <div className="relative">
+      {reloading && <ReloadingStatus />}
+      <HistoryView
+        history={shown.history}
+        fetchInfo={shown.fetchInfo}
+        isSample={!source}
+        selection={selection}
+        onSelectionChange={setSelection}
+        sourceKey={source || 'sample-data'}
+        range={range}
+        onRangeChange={setRange}
+        relative={relative}
+        onRelativeChange={setRelative}
+      />
+    </div>
+  );
+
   const content = (current: HistoryState) => {
     switch (current.status) {
-      case 'loading': return <LoadingScreen />;
+      case 'loading': return current.previous ? historyView(current.previous, true) : <LoadingSkeleton />;
       case 'rate-limited': return <RateLimitedScreen error={current.error} />;
       case 'failed': return <ErrorScreen error={current.error} />;
       case 'empty': return <EmptyScreen />;
-      case 'ready': return (
-        <HistoryView
-          history={current.history}
-          fetchInfo={current.fetchInfo}
-          isSample={!source}
-          selection={selection}
-          onSelectionChange={setSelection}
-          sourceKey={source || 'sample-data'}
-          range={range}
-          onRangeChange={setRange}
-          relative={relative}
-          onRelativeChange={setRelative}
-        />
-      );
+      case 'ready': return historyView(current, false);
     }
   };
 

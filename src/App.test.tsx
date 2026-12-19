@@ -83,7 +83,7 @@ describe('Dashboard App UI Component', () => {
     // An unresolved promise keeps the page in its loading state.
     fetchHistory.mockReturnValue(new Promise(() => {}));
     render(<App />);
-    expect(screen.getByText(/Establishing connection/i)).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('Loading...');
   });
 
   it('displays an error message when data fetching fails', async () => {
@@ -249,6 +249,26 @@ describe('Dashboard App UI Component', () => {
       await screen.findByText('RESOURCE_TELEMETRY');
 
       expect(fetchHistory.mock.calls.map(c => c[0])).toEqual(['', 'https://example.test/history.json', 'https://example.test/history.json']);
+    });
+
+    it('keeps the copy on the page while the same source reloads, and not for another', async () => {
+      fetchHistory.mockResolvedValue({ snapshots: [snapshot('abc1234', [fn('mint', 100)])] });
+      render(<App />);
+      await screen.findByText('RESOURCE_TELEMETRY');
+
+      applyUrl('https://example.test/history.json');
+      await screen.findByText('RESOURCE_TELEMETRY');
+
+      // A reload that has not answered yet leaves that source's own numbers where they were.
+      fetchHistory.mockReturnValue(new Promise(() => {}));
+      applyUrl('https://example.test/history.json');
+      expect(screen.getByText('RESOURCE_TELEMETRY')).toBeInTheDocument();
+      expect(screen.getByText('Loading...')).toBeInTheDocument();
+
+      // Another source gets the placeholder: these numbers are not its.
+      applyUrl('https://example.test/other.json');
+      expect(screen.queryByText('RESOURCE_TELEMETRY')).not.toBeInTheDocument();
+      expect(screen.getByText('Loading...')).toBeInTheDocument();
     });
 
     it('says when a github:// history was fetched and until when it is reused', async () => {
@@ -759,7 +779,7 @@ describe('Dashboard App UI Component', () => {
 
       applyUrl(url);
       await waitFor(() => expect(fetchHistory).toHaveBeenLastCalledWith(url));
-      await waitFor(() => expect(screen.queryByText(/Establishing connection/)).not.toBeInTheDocument());
+      await waitFor(() => expect(screen.queryByText('Loading...')).not.toBeInTheDocument());
 
       fireEvent.focus(screen.getByPlaceholderText('DATASOURCE_URL'));
       expect(screen.queryByRole('listbox')).not.toBeInTheDocument();

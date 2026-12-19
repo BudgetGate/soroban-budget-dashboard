@@ -297,10 +297,9 @@ function parseJson(text: string): unknown {
 
 export async function fetchSnapshotHistory(dataSourceUrl?: string, now: () => number = Date.now): Promise<SnapshotHistory> {
   if (!dataSourceUrl) {
-    // No data source yet: show the sample history (the page labels it as sample data)
-    return new Promise((resolve) => {
-      setTimeout(() => resolve(parseHistory(SAMPLE_HISTORY)), 500);
-    });
+    // No data source yet: show the sample history (the page labels it as sample data). It is
+    // already here, so it is returned at once rather than after a made-up wait.
+    return parseHistory(SAMPLE_HISTORY);
   }
 
   // Handle GitHub API integration

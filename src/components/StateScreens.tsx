@@ -1,14 +1,7 @@
-import { AlertTriangle, Clock, RefreshCw, Settings } from 'lucide-react';
+import { AlertTriangle, Clock, Settings } from 'lucide-react';
 import type { RateLimitError } from '../api';
 
-export function LoadingScreen() {
-  return (
-    <div className="glass-panel flex flex-col items-center justify-center h-80 text-[#00ff9d]">
-      <RefreshCw className="w-10 h-10 animate-spin mb-6 text-[#00ff9d]" />
-      <p className="text-sm tracking-widest uppercase animate-pulse">Establishing connection...</p>
-    </div>
-  );
-}
+// Loading lives in LoadingSkeleton: an outline of the page, not a spinner in a box.
 
 export function RateLimitedScreen({ error }: { error: RateLimitError }) {
   return (
