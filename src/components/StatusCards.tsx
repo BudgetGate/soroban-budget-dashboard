@@ -20,24 +20,24 @@ function StatusCards({ latestSnapshot, hasRegression, hasComparison, functionCou
       <div className="glass-panel p-6 flex flex-col justify-center relative overflow-hidden group hover:border-[#00ff9d] transition-all duration-300">
         <div className="flex items-center gap-3 mb-3 text-[#00ff9d]">
           <Database className="w-5 h-5" />
-          <h3 className="font-bold text-xs tracking-widest uppercase">SYS.LATEST_COMMIT</h3>
+          <h3 className="font-bold text-xs tracking-widest uppercase">Latest commit</h3>
         </div>
         <p className="text-3xl font-bold text-white tracking-tight mb-1">{latestSnapshot.commit_sha ? latestSnapshot.commit_sha.substring(0, 7) : 'not recorded'}</p>
-        <p className="text-[10px] text-[#00ff9d]/50 uppercase mt-1">Most recent code snapshot analyzed.</p>
-        <p className="text-xs text-[#00ff9d]/60 mt-2 uppercase">GEN_TIME: {latestSnapshot.generated_at ? new Date(latestSnapshot.generated_at).toLocaleString() : 'not recorded'}</p>
+        <p className="text-[10px] text-[#00ff9d]/50 uppercase mt-1">The commit of the newest snapshot.</p>
+        <p className="text-xs text-[#00ff9d]/60 mt-2 uppercase">Measured at: {latestSnapshot.generated_at ? new Date(latestSnapshot.generated_at).toLocaleString() : 'not recorded'}</p>
       </div>
 
       <div className={`glass-panel p-6 flex items-center justify-between relative overflow-hidden group transition-all duration-300 ${tone('border-[#00ff9d]/30', 'border-[#00ff9d]/40 shadow-[0_0_15px_rgba(0,255,157,0.1)]', 'border-[#ff0080] shadow-[0_0_30px_rgba(255,0,128,0.3)] bg-[#ff0080]/5')}`}>
         <div className="relative z-10 flex flex-col justify-center">
           <div className={`flex items-center gap-3 mb-3 ${tone('text-[#00ff9d]/70', 'text-[#00ff9d]', 'text-[#ff0080]')}`}>
             <Activity className="w-5 h-5" />
-            <h3 className="font-bold text-xs tracking-widest uppercase">SYS.REGRESSION_STATE</h3>
+            <h3 className="font-bold text-xs tracking-widest uppercase">Regression status</h3>
           </div>
           <p className={`text-xl font-bold tracking-widest uppercase mb-1 ${tone('text-[#00ff9d]/70', 'text-[#00ff9d]', 'text-[#ff0080] animate-pulse')}`}>
             {regressionStatus}
           </p>
           <p className={`text-[10px] uppercase mt-1 ${tone('text-[#00ff9d]/50', 'text-[#00ff9d]/50', 'text-[#ff0080]/60')}`}>
-            {hasComparison ? 'Monitors resource usage spikes >10%.' : 'Needs two snapshots to compare for CPU spikes >10%.'}
+            {hasComparison ? 'Flags a CPU rise of more than 10% since the previous snapshot.' : 'Needs two snapshots to compare. It flags a CPU rise of more than 10%.'}
           </p>
         </div>
         <div className="relative z-10">
@@ -54,10 +54,10 @@ function StatusCards({ latestSnapshot, hasRegression, hasComparison, functionCou
       <div className="glass-panel p-6 flex flex-col justify-center relative overflow-hidden group hover:border-[#00ff9d] transition-all duration-300">
         <div className="flex items-center gap-3 mb-3 text-[#00ff9d]">
           <Server className="w-5 h-5" />
-          <h3 className="font-bold text-xs tracking-widest uppercase">SYS.TRACKED_FNS</h3>
+          <h3 className="font-bold text-xs tracking-widest uppercase">Functions measured</h3>
         </div>
-        <p className="text-3xl font-bold text-white tracking-tight mb-1">{functionCount} <span className="text-sm text-[#00ff9d] uppercase tracking-widest">Active</span></p>
-        <p className="text-[10px] text-[#00ff9d]/50 uppercase mt-1">Smart contract functions currently profiled.</p>
+        <p className="text-3xl font-bold text-white tracking-tight mb-1">{functionCount} <span className="text-sm text-[#00ff9d] uppercase tracking-widest">{functionCount === 1 ? 'function' : 'functions'}</span></p>
+        <p className="text-[10px] text-[#00ff9d]/50 uppercase mt-1">Contract functions that appear in the history.</p>
       </div>
     </div>
   );

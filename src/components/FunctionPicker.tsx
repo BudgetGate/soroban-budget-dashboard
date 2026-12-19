@@ -25,7 +25,7 @@ interface FunctionPickerProps {
   onSelectAll: () => void;
 }
 
-const ALL_FUNCTIONS: PickerOption = { value: 'all', label: 'All functions (aggregate)' };
+const ALL_FUNCTIONS: PickerOption = { value: 'all', label: 'All functions together' };
 
 // Searchable function selector following the ARIA combobox pattern: focus stays in the
 // text input, the highlighted option is exposed with aria-activedescendant, and the

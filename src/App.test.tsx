@@ -83,7 +83,7 @@ describe('Dashboard App UI Component', () => {
     // An unresolved promise keeps the page in its loading state.
     fetchHistory.mockReturnValue(new Promise(() => {}));
     render(<App />);
-    expect(screen.getByText(/Establishing connection/i)).toBeInTheDocument();
+    expect(screen.getByText(/Loading the data/i)).toBeInTheDocument();
   });
 
   it('displays an error message when data fetching fails', async () => {
@@ -92,7 +92,7 @@ describe('Dashboard App UI Component', () => {
 
     render(<App />);
 
-    expect(await screen.findByText('CRITICAL SYSTEM ERROR')).toBeInTheDocument();
+    expect(await screen.findByText('The data could not be loaded')).toBeInTheDocument();
     expect(screen.getByText(errorMsg)).toBeInTheDocument();
   });
 
@@ -102,10 +102,10 @@ describe('Dashboard App UI Component', () => {
 
     render(<App />);
 
-    expect(await screen.findByText('RATE_LIMITED')).toBeInTheDocument();
+    expect(await screen.findByText('Too many requests')).toBeInTheDocument();
     expect(screen.getByText('The data source is rate-limiting requests (HTTP 403).')).toBeInTheDocument();
     expect(screen.getByText(`Try again after ${retryAt.toLocaleString()}.`)).toBeInTheDocument();
-    expect(screen.queryByText('CRITICAL SYSTEM ERROR')).not.toBeInTheDocument();
+    expect(screen.queryByText('The data could not be loaded')).not.toBeInTheDocument();
   });
 
   it('shows the empty state when the history has no snapshots', async () => {
@@ -113,7 +113,7 @@ describe('Dashboard App UI Component', () => {
 
     render(<App />);
 
-    expect(await screen.findByText('NO_DATA_STREAM')).toBeInTheDocument();
+    expect(await screen.findByText('No snapshots')).toBeInTheDocument();
   });
 
   it('renders a one-snapshot history as a single snapshot with its guide', async () => {
@@ -124,23 +124,23 @@ describe('Dashboard App UI Component', () => {
 
     render(<App />);
 
-    expect(await screen.findByText('RESOURCE_TELEMETRY')).toBeInTheDocument();
-    expect(screen.getByText('SYS.REGRESSION_STATE')).toBeInTheDocument();
+    expect(await screen.findByText('Resource use')).toBeInTheDocument();
+    expect(screen.getByText('Regression status')).toBeInTheDocument();
     expect(screen.getByText('Not enough snapshots')).toBeInTheDocument();
     expect(screen.queryByText('Clear')).not.toBeInTheDocument();
     expect(screen.getByText(/Needs two snapshots to compare/)).toBeInTheDocument();
     expect(screen.getByRole('note', { name: 'Single snapshot' })).toHaveTextContent('one measurement, not a history');
     expect(screen.getByRole('note', { name: 'Single snapshot' })).toHaveTextContent('history-branch');
-    expect(screen.getByText('SYS.LATEST_COMMIT').parentElement?.parentElement).toHaveTextContent('abc1234');
+    expect(screen.getByText('Latest commit').parentElement?.parentElement).toHaveTextContent('abc1234');
 
     const picker = screen.getByRole('combobox', { name: /Function/i });
-    expect(picker).toHaveValue('All functions (aggregate)');
+    expect(picker).toHaveValue('All functions together');
     fireEvent.focus(picker);
-    expect(screen.getByRole('option', { name: 'All functions (aggregate)' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'All functions together' })).toBeInTheDocument();
     expect(screen.getByRole('option', { name: 'mint' })).toBeInTheDocument();
     expect(screen.getByRole('option', { name: 'burn' })).toBeInTheDocument();
 
-    expect(screen.getByText('Active')).toBeInTheDocument();
+    expect(screen.getByText('functions')).toBeInTheDocument();
   });
 
   it('drops the single-snapshot guide and shows Clear once there is a history', async () => {
@@ -175,10 +175,10 @@ describe('Dashboard App UI Component', () => {
     render(<App />);
     await screen.findByRole('note', { name: 'Sample data' });
 
-    fireEvent.change(screen.getByPlaceholderText('DATASOURCE_URL'), { target: { value: 'https://example.test/history.json' } });
+    fireEvent.change(screen.getByPlaceholderText('Data source URL'), { target: { value: 'https://example.test/history.json' } });
     fireEvent.click(screen.getByRole('button', { name: 'Refresh Data' }));
 
-    await screen.findByText('RESOURCE_TELEMETRY');
+    await screen.findByText('Resource use');
     expect(fetchHistory).toHaveBeenLastCalledWith('https://example.test/history.json');
     expect(screen.queryByRole('note', { name: 'Sample data' })).not.toBeInTheDocument();
   });
@@ -189,11 +189,11 @@ describe('Dashboard App UI Component', () => {
     fetchHistory.mockResolvedValue({ snapshots: [snapshot('abc1234', [fn('mint', 100)])] });
 
     render(<App />);
-    await screen.findByText('RESOURCE_TELEMETRY');
+    await screen.findByText('Resource use');
     const rendersBefore = chartRender.mock.calls.length;
     expect(rendersBefore).toBeGreaterThan(0);
 
-    const input = screen.getByPlaceholderText('DATASOURCE_URL') as HTMLInputElement;
+    const input = screen.getByPlaceholderText('Data source URL') as HTMLInputElement;
     for (const ch of 'https://raw.githubusercontent.com/o/r/budgetgate-history/history.json') {
       fireEvent.change(input, { target: { value: input.value + ch } });
     }
@@ -234,19 +234,19 @@ describe('Dashboard App UI Component', () => {
 
   describe('refresh and fetch time', () => {
     function applyUrl(url: string) {
-      fireEvent.change(screen.getByPlaceholderText('DATASOURCE_URL'), { target: { value: url } });
+      fireEvent.change(screen.getByPlaceholderText('Data source URL'), { target: { value: url } });
       fireEvent.click(screen.getByRole('button', { name: 'Refresh Data' }));
     }
 
     it('reloads when the same URL is applied again', async () => {
       fetchHistory.mockResolvedValue({ snapshots: [snapshot('abc1234', [fn('mint', 100)])] });
       render(<App />);
-      await screen.findByText('RESOURCE_TELEMETRY');
+      await screen.findByText('Resource use');
 
       applyUrl('https://example.test/history.json');
-      await screen.findByText('RESOURCE_TELEMETRY');
+      await screen.findByText('Resource use');
       applyUrl('https://example.test/history.json');
-      await screen.findByText('RESOURCE_TELEMETRY');
+      await screen.findByText('Resource use');
 
       expect(fetchHistory.mock.calls.map(c => c[0])).toEqual(['', 'https://example.test/history.json', 'https://example.test/history.json']);
     });
@@ -257,7 +257,7 @@ describe('Dashboard App UI Component', () => {
       vi.mocked(api.githubFetchInfo).mockReturnValue({ fetchedAt, freshUntil });
       fetchHistory.mockResolvedValue({ snapshots: [snapshot('abc1234', [fn('mint', 100)])] });
       render(<App />);
-      await screen.findByText('RESOURCE_TELEMETRY');
+      await screen.findByText('Resource use');
       expect(screen.queryByRole('status', { name: 'Fetch time' })).not.toBeInTheDocument();
 
       applyUrl('github://o/r/budgetgate-history/history.json');
@@ -345,7 +345,7 @@ describe('Dashboard App UI Component', () => {
 
       const listbox = screen.getByRole('listbox', { name: 'Functions' });
       expect(within(listbox).getAllByRole('option').map(option => option.textContent)).toEqual([
-        'All functions (aggregate)',
+        'All functions together',
         'alpha2',
         'alpha10',
         'Mint',
@@ -433,7 +433,7 @@ describe('Dashboard App UI Component', () => {
     it('draws one chart per metric with the selected functions, and a history table for each', async () => {
       fetchHistory.mockResolvedValue(history);
       render(<App />);
-      await screen.findByText('RESOURCE_TELEMETRY');
+      await screen.findByText('Resource use');
 
       compare('swap');
       compare('deposit');
@@ -454,7 +454,7 @@ describe('Dashboard App UI Component', () => {
     it('allows at most five functions at once', async () => {
       fetchHistory.mockResolvedValue(history);
       render(<App />);
-      await screen.findByText('RESOURCE_TELEMETRY');
+      await screen.findByText('Resource use');
 
       names.slice(0, 5).forEach(compare);
 
@@ -467,7 +467,7 @@ describe('Dashboard App UI Component', () => {
     it('goes back to one function or to all as before', async () => {
       fetchHistory.mockResolvedValue(history);
       render(<App />);
-      await screen.findByText('RESOURCE_TELEMETRY');
+      await screen.findByText('Resource use');
 
       compare('mint');
       // One ticked function is the same view as picking it in the filter.
@@ -489,14 +489,14 @@ describe('Dashboard App UI Component', () => {
     it('has no compare control for a single function', async () => {
       fetchHistory.mockResolvedValue({ snapshots: [snapshot('abc1234', [fn('mint', 100)])] });
       render(<App />);
-      await screen.findByText('RESOURCE_TELEMETRY');
+      await screen.findByText('Resource use');
       expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
     });
 
     it('the picker ticks and unticks the same selection as the compare ticks', async () => {
       fetchHistory.mockResolvedValue(history);
       render(<App />);
-      await screen.findByText('RESOURCE_TELEMETRY');
+      await screen.findByText('Resource use');
 
       pick('mint');
       expect(screen.getByRole('checkbox', { name: 'mint' })).toBeChecked();
@@ -526,7 +526,7 @@ describe('Dashboard App UI Component', () => {
     it('shows a stacked chart per metric with all functions, and says what the total is', async () => {
       fetchHistory.mockResolvedValue(history);
       render(<App />);
-      await screen.findByText('RESOURCE_TELEMETRY');
+      await screen.findByText('Resource use');
       expect(screen.getByRole('button', { name: 'Total' })).toHaveAttribute('aria-pressed', 'true');
       expect(screen.queryByRole('note', { name: 'Stacked total' })).not.toBeInTheDocument();
 
@@ -546,7 +546,7 @@ describe('Dashboard App UI Component', () => {
     it('lists the functions grouped as other and opens the group', async () => {
       fetchHistory.mockResolvedValue(history);
       render(<App />);
-      await screen.findByText('RESOURCE_TELEMETRY');
+      await screen.findByText('Resource use');
       fireEvent.click(screen.getByRole('button', { name: 'By function' }));
 
       const cpu = screen.getByRole('region', { name: 'CPU instructions by function' });
@@ -562,7 +562,7 @@ describe('Dashboard App UI Component', () => {
     it('is only offered with all functions selected, and Total goes back to the sum', async () => {
       fetchHistory.mockResolvedValue(history);
       render(<App />);
-      await screen.findByText('RESOURCE_TELEMETRY');
+      await screen.findByText('Resource use');
       fireEvent.click(screen.getByRole('button', { name: 'By function' }));
 
       const picker = screen.getByRole('combobox', { name: /Function/i });
@@ -621,7 +621,7 @@ describe('Dashboard App UI Component', () => {
 
       fireEvent.click(screen.getByRole('button', { name: 'All functions' }));
       expect(screen.getByRole('region', { name: 'Functions' })).toBeInTheDocument();
-      expect(screen.getByRole('combobox', { name: /Function/i })).toHaveValue('All functions (aggregate)');
+      expect(screen.getByRole('combobox', { name: /Function/i })).toHaveValue('All functions together');
     });
 
     it('shows the history when a function is picked in the filter', async () => {
@@ -645,13 +645,13 @@ describe('Dashboard App UI Component', () => {
 
       const row = within(await screen.findByRole('region', { name: 'Functions' })).getAllByRole('row')[1];
       expect(row).toHaveTextContent('mintnot recorded');
-      expect(screen.getByText('SYS.LATEST_COMMIT').parentElement?.parentElement).toHaveTextContent('not recorded');
+      expect(screen.getByText('Latest commit').parentElement?.parentElement).toHaveTextContent('not recorded');
     });
   });
 
   describe('recent data sources', () => {
     function applyUrl(url: string) {
-      fireEvent.change(screen.getByPlaceholderText('DATASOURCE_URL'), { target: { value: url } });
+      fireEvent.change(screen.getByPlaceholderText('Data source URL'), { target: { value: url } });
       fireEvent.click(screen.getByRole('button', { name: 'Refresh Data' }));
     }
 
@@ -659,9 +659,9 @@ describe('Dashboard App UI Component', () => {
       const url = 'https://example.test/history.json';
       fetchHistory.mockResolvedValue({ snapshots: [snapshot('abc1234', [fn('mint', 100)])] });
       render(<App />);
-      await screen.findByText('RESOURCE_TELEMETRY');
+      await screen.findByText('Resource use');
 
-      const input = screen.getByPlaceholderText('DATASOURCE_URL');
+      const input = screen.getByPlaceholderText('Data source URL');
       fireEvent.focus(input);
       expect(screen.queryByRole('listbox', { name: 'Recent data sources' })).not.toBeInTheDocument();
 
@@ -682,13 +682,13 @@ describe('Dashboard App UI Component', () => {
     it('does not remember a source that failed to load', async () => {
       fetchHistory.mockResolvedValueOnce({ snapshots: [snapshot('abc1234', [fn('mint', 100)])] });
       render(<App />);
-      await screen.findByText('RESOURCE_TELEMETRY');
+      await screen.findByText('Resource use');
 
       fetchHistory.mockRejectedValueOnce(new Error('Failed to fetch history: HTTP 404'));
       applyUrl('https://example.test/missing.json');
-      await screen.findByText('CRITICAL SYSTEM ERROR');
+      await screen.findByText('The data could not be loaded');
 
-      fireEvent.focus(screen.getByPlaceholderText('DATASOURCE_URL'));
+      fireEvent.focus(screen.getByPlaceholderText('Data source URL'));
       expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
       expect(window.localStorage.getItem(RECENT_SOURCES_KEY)).toBeNull();
     });
@@ -699,9 +699,9 @@ describe('Dashboard App UI Component', () => {
       window.localStorage.setItem(RECENT_SOURCES_KEY, JSON.stringify([first, second]));
       fetchHistory.mockResolvedValue({ snapshots: [snapshot('abc1234', [fn('mint', 100)])] });
       render(<App />);
-      await screen.findByText('RESOURCE_TELEMETRY');
+      await screen.findByText('Resource use');
 
-      const input = screen.getByPlaceholderText('DATASOURCE_URL');
+      const input = screen.getByPlaceholderText('Data source URL');
       fireEvent.focus(input);
       expect(input).toHaveAttribute('aria-expanded', 'true');
       expect(input).toHaveAttribute('aria-autocomplete', 'list');
@@ -735,9 +735,9 @@ describe('Dashboard App UI Component', () => {
       window.localStorage.setItem(RECENT_SOURCES_KEY, JSON.stringify([first, second]));
       fetchHistory.mockResolvedValue({ snapshots: [snapshot('abc1234', [fn('mint', 100)])] });
       render(<App />);
-      await screen.findByText('RESOURCE_TELEMETRY');
+      await screen.findByText('Resource use');
 
-      fireEvent.focus(screen.getByPlaceholderText('DATASOURCE_URL'));
+      fireEvent.focus(screen.getByPlaceholderText('Data source URL'));
       fireEvent.click(screen.getByRole('button', { name: `Remove ${first}` }));
 
       expect(screen.queryByRole('option', { name: first })).not.toBeInTheDocument();
@@ -755,13 +755,13 @@ describe('Dashboard App UI Component', () => {
     ])('loads but does not store $name', async ({ url }) => {
       fetchHistory.mockResolvedValue({ snapshots: [snapshot('abc1234', [fn('mint', 100)])] });
       render(<App />);
-      await screen.findByText('RESOURCE_TELEMETRY');
+      await screen.findByText('Resource use');
 
       applyUrl(url);
       await waitFor(() => expect(fetchHistory).toHaveBeenLastCalledWith(url));
-      await waitFor(() => expect(screen.queryByText(/Establishing connection/)).not.toBeInTheDocument());
+      await waitFor(() => expect(screen.queryByText(/Loading the data/)).not.toBeInTheDocument());
 
-      fireEvent.focus(screen.getByPlaceholderText('DATASOURCE_URL'));
+      fireEvent.focus(screen.getByPlaceholderText('Data source URL'));
       expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
       expect(window.localStorage.getItem(RECENT_SOURCES_KEY)).toBeNull();
     });
@@ -774,20 +774,20 @@ describe('Dashboard App UI Component', () => {
         const url = 'https://example.test/history.json';
         fetchHistory.mockResolvedValue({ snapshots: [snapshot('abc1234', [fn('mint', 100)])] });
         render(<App />);
-        await screen.findByText('RESOURCE_TELEMETRY');
+        await screen.findByText('Resource use');
 
         applyUrl(url);
         await waitFor(() => expect(fetchHistory).toHaveBeenLastCalledWith(url));
-        expect(screen.getByText('RESOURCE_TELEMETRY')).toBeInTheDocument();
+        expect(screen.getByText('Resource use')).toBeInTheDocument();
 
-        const input = screen.getByPlaceholderText('DATASOURCE_URL');
+        const input = screen.getByPlaceholderText('Data source URL');
         await waitFor(() => {
           fireEvent.focus(input);
           expect(screen.getByRole('option', { name: url })).toBeInTheDocument();
         });
         fireEvent.click(screen.getByRole('button', { name: `Remove ${url}` }));
         expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
-        expect(screen.getByText('RESOURCE_TELEMETRY')).toBeInTheDocument();
+        expect(screen.getByText('Resource use')).toBeInTheDocument();
       } finally {
         getItem.mockRestore();
         setItem.mockRestore();
@@ -820,21 +820,21 @@ describe('Dashboard App UI Component', () => {
       expect(await screen.findByRole('status', { name: 'Visible range' })).toHaveTextContent('Showing all 4 snapshots.');
       expect(screen.getByRole('button', { name: 'Show whole history' })).toBeDisabled();
       expect(screen.getByRole('region', { name: 'History range' })).toHaveTextContent('Trend alerts, status cards and tables always use the whole history.');
-      expect(cpuSummary()).toHaveTextContent('CPU_INSTRUCTIONS: 0 instructions at aaaaaaa, 100 instructions at ddddddd.');
+      expect(cpuSummary()).toHaveTextContent('CPU instructions: 0 instructions at aaaaaaa, 100 instructions at ddddddd.');
     });
 
     it('zooms every chart into the chosen section and resets it', async () => {
       fetchHistory.mockResolvedValue(history);
       render(<App />);
-      await screen.findByText('RESOURCE_TELEMETRY');
+      await screen.findByText('Resource use');
 
       fireEvent.click(screen.getByRole('button', { name: 'Select snapshots 2 to 3' }));
 
       expect(screen.getByRole('status', { name: 'Visible range' })).toHaveTextContent('Showing 2 of 4 snapshots, bbbbbbb to ccccccc.');
-      expect(cpuSummary()).toHaveTextContent('CPU_INSTRUCTIONS: 200 instructions at bbbbbbb, 250 instructions at ccccccc.');
+      expect(cpuSummary()).toHaveTextContent('CPU instructions: 200 instructions at bbbbbbb, 250 instructions at ccccccc.');
       expect(within(screen.getByRole('list', { name: 'Ledger bytes summary' })).getAllByRole('listitem')[0]).toHaveTextContent('at bbbbbbb');
       // The status card still reads the whole history.
-      expect(screen.getByText('SYS.LATEST_COMMIT').closest('.glass-panel')).toHaveTextContent('ddddddd');
+      expect(screen.getByText('Latest commit').closest('.glass-panel')).toHaveTextContent('ddddddd');
 
       fireEvent.click(screen.getByRole('button', { name: 'Show whole history' }));
       expect(screen.getByRole('status', { name: 'Visible range' })).toHaveTextContent('Showing all 4 snapshots.');
@@ -843,10 +843,10 @@ describe('Dashboard App UI Component', () => {
     it('resets the section when another source is loaded', async () => {
       fetchHistory.mockResolvedValue(history);
       render(<App />);
-      await screen.findByText('RESOURCE_TELEMETRY');
+      await screen.findByText('Resource use');
       fireEvent.click(screen.getByRole('button', { name: 'Select snapshots 2 to 3' }));
 
-      fireEvent.change(screen.getByPlaceholderText('DATASOURCE_URL'), { target: { value: 'https://example.test/history.json' } });
+      fireEvent.change(screen.getByPlaceholderText('Data source URL'), { target: { value: 'https://example.test/history.json' } });
       fireEvent.click(screen.getByRole('button', { name: 'Refresh Data' }));
 
       expect(await screen.findByRole('status', { name: 'Visible range' })).toHaveTextContent('Showing all 4 snapshots.');
@@ -861,36 +861,36 @@ describe('Dashboard App UI Component', () => {
         ],
       });
       render(<App />);
-      await screen.findByText('RESOURCE_TELEMETRY');
+      await screen.findByText('Resource use');
 
       fireEvent.click(screen.getByRole('button', { name: '% change' }));
       expect(screen.getByRole('button', { name: '% change' })).toHaveAttribute('aria-pressed', 'true');
       // All functions: 400, 600, 750.
-      expect(cpuSummary()).toHaveTextContent('CPU_INSTRUCTIONS: +87.5% at ccccccc since aaaaaaa.');
+      expect(cpuSummary()).toHaveTextContent('CPU instructions: +87.5% at ccccccc since aaaaaaa.');
 
       const picker = screen.getByRole('combobox', { name: /Function/i });
       fireEvent.focus(picker);
       fireEvent.change(picker, { target: { value: 'mint' } });
       fireEvent.keyDown(picker, { key: 'Enter' });
       expect(screen.getByRole('button', { name: '% change' })).toHaveAttribute('aria-pressed', 'true');
-      expect(cpuSummary()).toHaveTextContent('CPU_INSTRUCTIONS: +25% at ccccccc since bbbbbbb.');
-      expect(screen.getByRole('region', { name: 'CPU instructions' })).toHaveTextContent('CPU_INSTRUCTIONS is measured from bbbbbbb, its first known non-zero value in this range.');
+      expect(cpuSummary()).toHaveTextContent('CPU instructions: +25% at ccccccc since bbbbbbb.');
+      expect(screen.getByRole('region', { name: 'CPU instructions' })).toHaveTextContent('CPU instructions is measured from bbbbbbb, its first known non-zero value in this range.');
       // Read and write bytes are 0 throughout in these snapshots.
-      expect(screen.getByRole('region', { name: 'Ledger bytes' })).toHaveTextContent('READ_BYTES is 0 at every known point, so it has no percent change.');
+      expect(screen.getByRole('region', { name: 'Ledger bytes' })).toHaveTextContent('Read bytes is 0 at every known point, so it has no percent change.');
 
       fireEvent.click(screen.getByRole('button', { name: 'Absolute' }));
-      expect(cpuSummary()).toHaveTextContent('CPU_INSTRUCTIONS: 0 instructions at aaaaaaa, 250 instructions at ccccccc.');
+      expect(cpuSummary()).toHaveTextContent('CPU instructions: 0 instructions at aaaaaaa, 250 instructions at ccccccc.');
     });
 
     it('measures percent change from the first snapshot of the chosen section', async () => {
       fetchHistory.mockResolvedValue(history);
       render(<App />);
-      await screen.findByText('RESOURCE_TELEMETRY');
+      await screen.findByText('Resource use');
 
       fireEvent.click(screen.getByRole('button', { name: '% change' }));
       fireEvent.click(screen.getByRole('button', { name: 'Select snapshots 2 to 3' }));
 
-      expect(cpuSummary()).toHaveTextContent('CPU_INSTRUCTIONS: +25% at ccccccc since bbbbbbb.');
+      expect(cpuSummary()).toHaveTextContent('CPU instructions: +25% at ccccccc since bbbbbbb.');
       expect(screen.getByRole('region', { name: 'CPU instructions' })).not.toHaveTextContent('is measured from');
     });
 
@@ -904,7 +904,7 @@ describe('Dashboard App UI Component', () => {
         ],
       });
       render(<App />);
-      await screen.findByText('RESOURCE_TELEMETRY');
+      await screen.findByText('Resource use');
 
       fireEvent.click(screen.getByRole('checkbox', { name: 'mint' }));
       fireEvent.click(screen.getByRole('checkbox', { name: 'burn' }));
@@ -967,5 +967,81 @@ describe('Dashboard App UI Component', () => {
       const changes = await screen.findByRole('region', { name: 'Function changes' });
       expect(within(changes).getByText('No functions were added or removed across the recorded commits.')).toBeInTheDocument();
     });
+  });
+});
+
+describe('plain words', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.localStorage.clear();
+  });
+
+  // Words in capitals joined by underscores, a SYS. prefix, a version suffix or a '>' prompt.
+  const SLANG = /\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b|SYS\.|_v\d|^> /m;
+  const pageText = () => {
+    const placeholders = [...document.querySelectorAll('input[placeholder]')].map(input => input.getAttribute('placeholder'));
+    return [document.body.textContent, ...placeholders].join('\n');
+  };
+
+  it('says things plainly on the loading screen', () => {
+    fetchHistory.mockReturnValue(new Promise(() => {}));
+    render(<App />);
+    expect(screen.getByText('Loading the data...')).toBeInTheDocument();
+    expect(pageText()).not.toMatch(SLANG);
+  });
+
+  it('says things plainly on the error, rate limit and empty screens', async () => {
+    fetchHistory.mockRejectedValue(new Error('Failed to fetch history: Not Found'));
+    const first = render(<App />);
+    expect(await screen.findByText('The data could not be loaded')).toBeInTheDocument();
+    expect(pageText()).not.toMatch(SLANG);
+    first.unmount();
+
+    fetchHistory.mockRejectedValue(new api.RateLimitError('The data source is rate-limiting requests (HTTP 403).', null));
+    const second = render(<App />);
+    expect(await screen.findByText('Too many requests')).toBeInTheDocument();
+    expect(pageText()).not.toMatch(SLANG);
+    second.unmount();
+
+    fetchHistory.mockResolvedValue({ snapshots: [] });
+    render(<App />);
+    expect(await screen.findByText('No snapshots')).toBeInTheDocument();
+    expect(screen.getByText('This data source has no snapshots to show. Check the address above.')).toBeInTheDocument();
+    expect(pageText()).not.toMatch(SLANG);
+  });
+
+  it('says things plainly everywhere on the page, for all functions, one function and compared functions', async () => {
+    fetchHistory.mockResolvedValue({
+      snapshots: [snapshot('aaaaaaa', [fn('mint', 100), fn('burn', 200)]), snapshot('bbbbbbb', [fn('mint', 120), fn('burn', 200)])],
+    });
+    render(<App />);
+    await screen.findByText('Resource use');
+
+    expect(screen.getByRole('heading', { name: 'Budget Gate' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'How to read the numbers' })).toBeInTheDocument();
+    expect(screen.getByText('All functions together', { selector: 'p' })).toBeInTheDocument();
+    expect(screen.getByText('Compare up to 5 functions:')).toBeInTheDocument();
+    expect(pageText()).not.toMatch(SLANG);
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'mint' }));
+    expect(document.body.textContent).toContain('Function: mint');
+    expect(pageText()).not.toMatch(SLANG);
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'burn' }));
+    expect(document.body.textContent).toContain('Comparing: mint, burn');
+    expect(pageText()).not.toMatch(SLANG);
+  });
+
+  it('names the status cards for what they hold', async () => {
+    fetchHistory.mockResolvedValue({ snapshots: [snapshot('aaaaaaa', [fn('mint', 100)]), snapshot('bbbbbbb', [fn('mint', 100)])] });
+    render(<App />);
+    await screen.findByText('Resource use');
+
+    for (const title of ['Latest commit', 'Regression status', 'Functions measured']) {
+      expect(screen.getByRole('heading', { name: title })).toBeInTheDocument();
+    }
+    expect(screen.getByText('Flags a CPU rise of more than 10% since the previous snapshot.')).toBeInTheDocument();
+    expect(screen.getByText('function')).toBeInTheDocument();
+    expect(screen.getByText(/^Measured at:/)).toBeInTheDocument();
   });
 });

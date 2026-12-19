@@ -25,14 +25,14 @@ import type { FetchInfo, HistoryState } from '../useHistory';
 import type { MetricSeries } from '../components/MetricChart';
 
 // Defined once so the charts' props stay identical between renders (see MetricChart).
-const CPU_SERIES: MetricSeries[] = [{ key: 'cpu_instructions', name: 'CPU_INSTRUCTIONS', color: '#00ff9d' }];
+const CPU_SERIES: MetricSeries[] = [{ key: 'cpu_instructions', name: 'CPU instructions', color: '#00ff9d' }];
 const BYTES_SERIES: MetricSeries[] = [
-  { key: 'read_bytes', name: 'READ_BYTES', color: '#00ff9d' },
-  { key: 'write_bytes', name: 'WRITE_BYTES', color: '#ff0080', dash: '6 4' },
+  { key: 'read_bytes', name: 'Read bytes', color: '#00ff9d' },
+  { key: 'write_bytes', name: 'Write bytes', color: '#ff0080', dash: '6 4' },
 ];
 const ENTRIES_SERIES: MetricSeries[] = [
-  { key: 'read_entries', name: 'ALL_ENTRIES', color: '#00ff9d' },
-  { key: 'write_entries', name: 'READ_WRITE_ENTRIES', color: '#ff0080', dash: '6 4' },
+  { key: 'read_entries', name: 'All entries', color: '#00ff9d' },
+  { key: 'write_entries', name: 'Read-write entries', color: '#ff0080', dash: '6 4' },
 ];
 
 // Comparing functions, or splitting the total by function, gives each metric its own chart.
@@ -166,14 +166,14 @@ function HistoryView({ history, fetchInfo, isSample, selection, onSelectionChang
           <div>
             <h2 className="text-lg font-bold text-[#00ff9d] flex items-center gap-2 uppercase tracking-widest">
               <Zap className="w-5 h-5" />
-              RESOURCE_TELEMETRY
+              Resource use
             </h2>
             <p className="text-[#00ff9d]/60 text-xs mt-2 uppercase">
               {selectedFunction === 'all'
-                ? '> Aggregate cost across all vectors'
+                ? 'All functions together'
                 : selectedFunction === null
-                  ? <>&gt; Comparing: <span className="normal-case">{selection.join(', ')}</span></>
-                  : <>&gt; Vector footprint: <span className="normal-case">{selectedFunction}</span></>}
+                  ? <>Comparing: <span className="normal-case">{selection.join(', ')}</span></>
+                  : <>Function: <span className="normal-case">{selectedFunction}</span></>}
             </p>
           </div>
 
@@ -189,7 +189,7 @@ function HistoryView({ history, fetchInfo, isSample, selection, onSelectionChang
         {allFunctions.length > 1 && (
           <fieldset className="px-6 py-4 border-b border-[#00ff9d]/20 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
             <legend className="sr-only">Compare functions</legend>
-            <span aria-hidden="true" className="text-[#00ff9d] font-bold uppercase tracking-widest">COMPARE (UP TO {MAX_COMPARED}):</span>
+            <span aria-hidden="true" className="text-[#00ff9d] font-bold uppercase tracking-widest">Compare up to {MAX_COMPARED} functions:</span>
             {allFunctions.map(name => (
               <label key={name} className="flex items-center gap-2 text-[#00ff9d]/80 cursor-pointer">
                 <input

@@ -16,8 +16,8 @@ function Header({ onApplySource, recentSources, onRemoveRecent, onClearRecent }:
           <Activity className="w-8 h-8 text-[#00ff9d]" />
         </div>
         <div className="min-w-0">
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-wider sm:tracking-widest break-words text-[#00ff9d] uppercase" style={{ textShadow: '0 0 10px rgba(0,255,157,0.5)' }}>SYS.BudgetGate</h1>
-          <p className="text-xs text-[#00ff9d]/70 font-mono tracking-widest uppercase mt-1">Soroban Resource Monitor_v2.0</p>
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-wider sm:tracking-widest break-words text-[#00ff9d] uppercase" style={{ textShadow: '0 0 10px rgba(0,255,157,0.5)' }}>Budget Gate</h1>
+          <p className="text-xs text-[#00ff9d]/70 font-mono tracking-widest uppercase mt-1">Soroban resource monitor</p>
         </div>
       </div>
 
