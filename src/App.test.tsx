@@ -969,3 +969,113 @@ describe('Dashboard App UI Component', () => {
     });
   });
 });
+
+describe('time axis', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.localStorage.clear();
+    drawCharts.drawn = true;
+  });
+  afterEach(() => { drawCharts.drawn = false; });
+
+  const timedSnapshot = (commit: string, generatedAt: string, cpu: number): Snapshot => ({ ...snapshot(commit, [fn('bump', cpu)]), generated_at: generatedAt });
+  const timedHistory: SnapshotHistory = {
+    snapshots: [
+      timedSnapshot('aaaaaaa', '2026-10-01T10:00:00Z', 100),
+      timedSnapshot('bbbbbbb', '2026-10-01T10:02:00Z', 110),
+      timedSnapshot('ccccccc', '', 120),
+      timedSnapshot('ddddddd', '2026-11-01T10:00:00Z', 130),
+    ],
+  };
+  const axis = () => screen.getByRole('group', { name: 'Horizontal axis' });
+
+  it('keeps commits by default, and switches to time with the snapshots left out counted', async () => {
+    fetchHistory.mockResolvedValue(timedHistory);
+    render(<App />);
+    await screen.findByText('RESOURCE_TELEMETRY');
+
+    expect(within(axis()).getByRole('button', { name: 'Commits' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByRole('note', { name: 'Time axis' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('note', { name: 'Snapshots left out' })).not.toBeInTheDocument();
+    expect(screen.getByRole('list', { name: 'CPU instructions summary' })).toHaveTextContent('100 instructions at aaaaaaa, 130 instructions at ddddddd');
+
+    fireEvent.click(within(axis()).getByRole('button', { name: 'Time' }));
+
+    expect(within(axis()).getByRole('button', { name: 'Time' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('note', { name: 'Snapshots left out' })).toHaveTextContent('1 of 4 visible snapshots has no valid time and is left out of the time axis.');
+    // Each chart says which zone the times are in and the period.
+    const notes = screen.getAllByRole('note', { name: 'Time axis' });
+    // Every chart with data, the footprint chart has none in this history.
+    expect(notes).toHaveLength(2);
+    expect(notes[0]).toHaveTextContent(/Times are in your time zone: \S+.*From .* to /);
+    // The snapshot without a time is not in the chart's text version; the others still are.
+    expect(screen.getByRole('list', { name: 'CPU instructions summary' })).toHaveTextContent('100 instructions at aaaaaaa, 130 instructions at ddddddd');
+
+    fireEvent.click(within(axis()).getByRole('button', { name: 'Commits' }));
+    expect(screen.queryByRole('note', { name: 'Time axis' })).not.toBeInTheDocument();
+  });
+
+  it('says nothing about snapshots left out when every one has a time', async () => {
+    fetchHistory.mockResolvedValue({ snapshots: timedHistory.snapshots.filter(s => s.generated_at !== '') });
+    render(<App />);
+    await screen.findByText('RESOURCE_TELEMETRY');
+    fireEvent.click(within(axis()).getByRole('button', { name: 'Time' }));
+
+    expect(screen.queryByRole('note', { name: 'Snapshots left out' })).not.toBeInTheDocument();
+    expect(screen.getAllByRole('note', { name: 'Time axis' })).toHaveLength(2);
+  });
+
+  it('stays on commits and says so when no snapshot has a valid time', async () => {
+    fetchHistory.mockResolvedValue({ snapshots: timedHistory.snapshots.map(s => ({ ...s, generated_at: 'dynamic' })) });
+    render(<App />);
+    await screen.findByText('RESOURCE_TELEMETRY');
+    fireEvent.click(within(axis()).getByRole('button', { name: 'Time' }));
+
+    expect(screen.getByRole('note', { name: 'Snapshots left out' })).toHaveTextContent('None of the 4 visible snapshots have a valid time, so the charts stay on commits.');
+    expect(screen.queryByRole('note', { name: 'Time axis' })).not.toBeInTheDocument();
+    expect(screen.getByRole('list', { name: 'CPU instructions summary' })).toHaveTextContent('at aaaaaaa');
+  });
+
+  it('puts snapshots in time order, whatever their order in the file', async () => {
+    fetchHistory.mockResolvedValue({
+      snapshots: [
+        timedSnapshot('late000', '2026-10-03T00:00:00Z', 300),
+        timedSnapshot('early00', '2026-10-01T00:00:00Z', 100),
+        timedSnapshot('middle0', '2026-10-02T00:00:00Z', 200),
+      ],
+    });
+    render(<App />);
+    await screen.findByText('RESOURCE_TELEMETRY');
+    fireEvent.click(within(axis()).getByRole('button', { name: 'Time' }));
+
+    expect(screen.getByRole('list', { name: 'CPU instructions summary' })).toHaveTextContent('100 instructions at early00, 300 instructions at late000');
+  });
+
+  it('keeps the choice across functions and applies it to compared functions', async () => {
+    fetchHistory.mockResolvedValue({
+      snapshots: [
+        { ...snapshot('aaaaaaa', [fn('bump', 100), fn('greet', 50)]), generated_at: '2026-10-01T00:00:00Z' },
+        { ...snapshot('bbbbbbb', [fn('bump', 110), fn('greet', 55)]), generated_at: '2026-10-02T00:00:00Z' },
+      ],
+    });
+    render(<App />);
+    await screen.findByText('RESOURCE_TELEMETRY');
+    fireEvent.click(within(axis()).getByRole('button', { name: 'Time' }));
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'bump' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'greet' }));
+    expect(within(axis()).getByRole('button', { name: 'Time' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getAllByRole('note', { name: 'Time axis' }).length).toBeGreaterThanOrEqual(3);
+  });
+
+  it('keeps the by-function view on commits and says so', async () => {
+    fetchHistory.mockResolvedValue(timedHistory);
+    render(<App />);
+    await screen.findByText('RESOURCE_TELEMETRY');
+    fireEvent.click(within(axis()).getByRole('button', { name: 'Time' }));
+    fireEvent.click(screen.getByRole('button', { name: 'By function' }));
+
+    expect(screen.getByText(/shows absolute values only, and always by commit/)).toBeInTheDocument();
+    expect(screen.queryByRole('note', { name: 'Time axis' })).not.toBeInTheDocument();
+  });
+});

@@ -1,6 +1,7 @@
-import { memo } from 'react';
+import { memo, useMemo } from 'react';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, ReferenceLine } from 'recharts';
 import type { RelativeBase, SeriesRow } from '../metrics';
+import { formatFull, formatTick, timeTicks, zoneLabel } from '../timeAxis';
 
 export interface MetricSeries {
   key: string;
@@ -19,6 +20,9 @@ interface MetricChartProps {
   bases?: Record<string, RelativeBase>;
   // Fit the vertical axis to the data instead of starting it at 0, for a section of the history.
   fitAxis?: boolean;
+  // When set, the horizontal axis is time, not commits: the time of each row of data, in
+  // milliseconds, oldest first.
+  times?: number[];
 }
 
 const compact = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 });
@@ -42,7 +46,13 @@ function textAlternative(data: SeriesRow[], s: MetricSeries, unit: string, bases
   return `${s.name}: ${(first[s.key] as number).toLocaleString()} ${unit} at ${first.commit}, ${(last[s.key] as number).toLocaleString()} ${unit} at ${last.commit}.`;
 }
 
-function MetricChart({ title, unit, data, series, bases, fitAxis }: MetricChartProps) {
+function MetricChart({ title, unit, data, series, bases, fitAxis, times }: MetricChartProps) {
+  const timed = times !== undefined && times.length > 0;
+  // Time mode: each row carries its time, and the axis gets ticks on whole hours, days or months.
+  const rows = useMemo(() => (timed ? data.map((row, i) => ({ ...row, time: times[i] })) : data), [timed, data, times]);
+  const first = timed ? times[0] : 0;
+  const last = timed ? times[times.length - 1] : 0;
+  const ticks = useMemo(() => (timed ? timeTicks(first, last) : undefined), [timed, first, last]);
   const relative = bases !== undefined;
   const reported = relative
     ? series.some(s => bases[s.key]?.status !== 'unreported')
@@ -69,10 +79,19 @@ function MetricChart({ title, unit, data, series, bases, fitAxis }: MetricChartP
         <>
           <div className="h-[300px] w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={data} margin={{ top: 10, right: 30, left: 20, bottom: 10 }}>
+              <LineChart data={rows} margin={{ top: 10, right: 30, left: 20, bottom: 10 }}>
                 <CartesianGrid strokeDasharray="2 2" stroke="rgba(0,255,157,0.1)" vertical={false} />
                 <XAxis
-                  dataKey="commit"
+                  dataKey={timed ? 'time' : 'commit'}
+                  {...(timed
+                    ? {
+                        type: 'number' as const,
+                        scale: 'time' as const,
+                        domain: ['dataMin', 'dataMax'] as [string, string],
+                        ticks,
+                        tickFormatter: (value: number) => formatTick(value, last - first),
+                      }
+                    : {})}
                   stroke="#00ff9d"
                   tick={{ fill: '#00ff9d', fontSize: 10, fontFamily: 'monospace' }}
                   tickMargin={12}
@@ -104,6 +123,11 @@ function MetricChart({ title, unit, data, series, bases, fitAxis }: MetricChartP
                     const n = Number(value);
                     if (!relative) return `${n.toLocaleString()} ${unit}`;
                     return n === 0 ? '0% (no change)' : percent(n);
+                  }}
+                  labelFormatter={(label, payload) => {
+                    if (!timed) return label;
+                    const commit = payload?.[0]?.payload?.commit;
+                    return `${formatFull(Number(label))}${commit ? ` · ${commit}` : ''}`;
                   }}
                   cursor={{ stroke: 'rgba(0,255,157,0.5)', strokeWidth: 1, strokeDasharray: '4 4' }}
                 />
@@ -138,6 +162,11 @@ function MetricChart({ title, unit, data, series, bases, fitAxis }: MetricChartP
               </LineChart>
             </ResponsiveContainer>
           </div>
+          {timed && (
+            <p className="text-[10px] text-[#00ff9d]/70 mt-2" role="note" aria-label="Time axis">
+              Times are in your time zone: {zoneLabel(first)}. From {formatFull(first)} to {formatFull(last)}.
+            </p>
+          )}
           {notes.map(note => (
             <p key={note} className="text-[10px] text-[#00ff9d]/70 uppercase mt-2">{note}</p>
           ))}
