@@ -42,6 +42,23 @@ If it fails:
 3. Use a smaller import, do without the package, or load the code later with `import()`.
 4. If the growth is worth it, raise the limit in the same PR and say why.
 
+## Accessibility checks
+
+`src/accessibility.test.tsx` runs [axe-core](https://github.com/dequelabs/axe-core) on six screens: sample data, a loaded source, one function's history, an error, a rate limit and an empty history. The charts are drawn at a fixed size, so their SVG is checked too. It runs with `npm test`, so CI fails on any new problem.
+
+- **Known problems** are listed in `src/accessibilityKnown.ts`, each with the issue that fixes it. A listed problem that no longer occurs also fails the test, so remove its entry in the PR that fixes it. Do not add an entry without an issue.
+- **Undecided rules:** axe cannot decide some rules without a person or real rendering. They are listed in the same file with what covers them instead, and the test fails if axe leaves another rule undecided.
+  - Contrast (`color-contrast`) needs a person. jsdom does not render, and even in a real browser axe cannot judge most text here, because the scan-line overlay and translucent panels sit behind it. Check it with a colour picker or your browser's contrast tool; low-contrast text is #57.
+  - `label-content-name-mismatch` needs review: a control whose `aria-label` replaces its text must contain the visible words.
+
+What an automated check cannot find, so look for it yourself in a browser:
+
+- whether the order of the keyboard focus makes sense, and whether focus is visible (#56);
+- whether changes are announced at the right moment, such as loading and errors (#55);
+- whether a chart's text summary says what matters about it (#58);
+- whether series can be told apart without colour, at 200% zoom and on a narrow screen (#59, #60);
+- motion for people who ask for less (#61).
+
 ## Malware scan
 
 Every PR is scanned with ClamAV, dependencies included. `python3 .github/scripts/check_files.py` also rejects what a virus scanner can miss:
