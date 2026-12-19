@@ -501,3 +501,38 @@ describe('stackedSeries', () => {
     expect(stackedSeries([], 'cpu_instructions', false)).toEqual({ parts: [], rows: [], grouped: [] });
   });
 });
+
+describe('comparisons across networks', () => {
+  // Snapshots with one function, `mint`, at the given CPU on the given network.
+  const on = (network: string, cpu: number, commit: string): Snapshot => ({
+    ...snapshot([fn('mint', { cpu_instructions: cpu })]),
+    network,
+    commit_sha: commit.padEnd(7, '0'),
+  });
+
+  it('gives no change from the last measurement on another network', () => {
+    const rows = functionHistory([on('testnet', 100, 'a'), on('mainnet', 300, 'b'), on('mainnet', 330, 'c')], 'mint');
+    expect(rows.map(r => r.changePct.cpu_instructions)).toEqual([null, null, expect.closeTo(10, 5)]);
+    expect(rows.map(r => r.network)).toEqual(['testnet', 'mainnet', 'mainnet']);
+  });
+
+  it('compares with a snapshot whose network is unknown, as core does', () => {
+    const unknown = { ...on('testnet', 100, 'a'), generated_at: '' };
+    const rows = functionHistory([unknown, on('mainnet', 150, 'b')], 'mint');
+    expect(rows[1].changePct.cpu_instructions).toBe(50);
+    expect(rows[0].network).toBeNull();
+  });
+
+  it('raises no regression when the last two snapshots are on different networks', () => {
+    expect(hasCpuRegression([on('testnet', 100, 'a'), on('mainnet', 500, 'b')])).toBe(false);
+    expect(hasCpuRegression([on('testnet', 100, 'a'), on('mainnet', 100, 'b'), on('mainnet', 500, 'c')])).toBe(true);
+  });
+
+  it('takes top movers only from snapshots on the latest network', () => {
+    const result = topMovers([on('testnet', 100, 'a'), on('mainnet', 300, 'b'), on('mainnet', 360, 'c')], 'cpu_instructions', 'all');
+    expect(result.rises).toEqual([{ name: 'mint', before: 300, after: 360, delta: 60, pctChange: 20 }]);
+    const switched = topMovers([on('testnet', 100, 'a'), on('mainnet', 300, 'b')], 'cpu_instructions', 'all');
+    expect(switched.rises).toEqual([]);
+    expect(switched.excludedCount).toBe(1);
+  });
+});

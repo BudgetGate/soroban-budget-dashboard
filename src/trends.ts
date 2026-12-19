@@ -52,9 +52,15 @@ export function slope(values: number[]): number {
   return den === 0 ? 0 : num / den;
 }
 
+// Whether the measurements name more than one network, so they cannot be read as one trend.
+function mixesNetworks(window: FunctionRow[]): boolean {
+  return new Set(window.flatMap(r => (r.network === null ? [] : [r.network]))).size > 1;
+}
+
 function capTrend(name: string, measured: FunctionRow[]): CapTrend | null {
   const window = measured.slice(-CAP_WINDOW);
   if (window.length < CAP_WINDOW) return null;
+  if (mixesNetworks(window)) return null;
   // A window that mixes snapshots with and without a cap figure is not a trend.
   if (window.some(r => r.pctOfNetworkCap === null)) return null;
   const recent = window.map(r => r.pctOfNetworkCap as number);
@@ -69,6 +75,7 @@ function capTrend(name: string, measured: FunctionRow[]): CapTrend | null {
 function creepTrends(name: string, measured: FunctionRow[]): CreepTrend[] {
   const window = measured.slice(-(CREEP_RISES + 1));
   if (window.length < CREEP_RISES + 1) return [];
+  if (mixesNetworks(window)) return [];
   const trends: CreepTrend[] = [];
   for (const metric of METRIC_KEYS) {
     const values = window.map(r => r.values[metric]);
@@ -104,6 +111,6 @@ export function capRuleApplies(snapshots: Snapshot[]): boolean {
   if (snapshots.length === 0) return false;
   return snapshots[snapshots.length - 1].functions.some(fn => {
     const window = functionHistory(snapshots, fn.name).filter(r => r.present).slice(-CAP_WINDOW);
-    return window.length === CAP_WINDOW && window.every(r => r.pctOfNetworkCap !== null);
+    return window.length === CAP_WINDOW && window.every(r => r.pctOfNetworkCap !== null) && !mixesNetworks(window);
   });
 }

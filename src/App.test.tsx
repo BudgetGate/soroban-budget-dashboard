@@ -157,6 +157,46 @@ describe('Dashboard App UI Component', () => {
     expect(screen.queryByText('Not enough snapshots')).not.toBeInTheDocument();
   });
 
+  it('notes a history that holds more than one network', async () => {
+    fetchHistory.mockResolvedValue({
+      snapshots: [
+        snapshot('aaaaaaa', [fn('mint', 100)]),
+        { ...snapshot('bbbbbbb', [fn('mint', 400)]), network: 'mainnet' },
+        { ...snapshot('ccccccc', [fn('mint', 410)]), network: 'mainnet' },
+      ],
+    });
+    render(<App />);
+
+    const note = await screen.findByRole('note', { name: 'More than one network' });
+    expect(note).toHaveTextContent('testnet, mainnet');
+    // The jump at the switch is not a regression; the last two snapshots are compared.
+    expect(screen.getByText('Clear')).toBeInTheDocument();
+  });
+
+  it('does not compare the last two snapshots when the network changed between them', async () => {
+    fetchHistory.mockResolvedValue({
+      snapshots: [
+        snapshot('aaaaaaa', [fn('mint', 100)]),
+        { ...snapshot('bbbbbbb', [fn('mint', 400)]), network: 'mainnet' },
+      ],
+    });
+    render(<App />);
+
+    expect(await screen.findByText('Network changed')).toBeInTheDocument();
+    expect(screen.queryByText('Regression Detected')).not.toBeInTheDocument();
+    expect(screen.queryByText('Clear')).not.toBeInTheDocument();
+  });
+
+  it('shows no network note for a history on one network', async () => {
+    fetchHistory.mockResolvedValue({
+      snapshots: [snapshot('aaaaaaa', [fn('mint', 100)]), snapshot('bbbbbbb', [fn('mint', 100)])],
+    });
+    render(<App />);
+
+    expect(await screen.findByText('Clear')).toBeInTheDocument();
+    expect(screen.queryByRole('note', { name: 'More than one network' })).not.toBeInTheDocument();
+  });
+
   it('labels the built-in history as sample data, with no demo button or sync badge', async () => {
     fetchHistory.mockResolvedValue({ snapshots: [snapshot('abc1234', [fn('mint', 100)])] });
 

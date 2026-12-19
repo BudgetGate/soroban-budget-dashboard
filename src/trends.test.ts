@@ -150,3 +150,30 @@ describe('capRuleApplies', () => {
     expect(capRuleApplies(snaps)).toBe(want);
   });
 });
+
+describe('trends across networks', () => {
+  // The same per-commit values, with the network switching at index `from`.
+  const switchedAt = (snapshots: Snapshot[], from: number) =>
+    snapshots.map((s, i) => (i >= from ? { ...s, network: 'mainnet' } : s));
+
+  it('does not join measurements from two networks into a creep', () => {
+    expect(findTrends(switchedAt(cpus(1000, 1050, 1100, 1160), 2))).toEqual([]);
+    expect(findTrends(switchedAt(cpus(1000, 1050, 1100, 1160), 3))).toEqual([]);
+  });
+
+  it('finds a creep once enough measurements are on the new network', () => {
+    const trends = findTrends(switchedAt(cpus(5000, 1000, 1050, 1100, 1160), 1));
+    expect(trends.map(t => t.kind)).toEqual(['creep']);
+  });
+
+  it('does not project a cap across a network change', () => {
+    const mixed = switchedAt(caps(22, 27, 31, 36, 41), 2);
+    expect(findTrends(mixed)).toEqual([]);
+    expect(capRuleApplies(mixed)).toBe(false);
+  });
+
+  it('treats an unknown network as comparable with either', () => {
+    const unknownFirst = cpus(1000, 1050, 1100, 1160).map((s, i) => (i === 0 ? { ...s, generated_at: '' } : { ...s, network: 'mainnet' }));
+    expect(findTrends(unknownFirst).map(t => t.kind)).toEqual(['creep']);
+  });
+});

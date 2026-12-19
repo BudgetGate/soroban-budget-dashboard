@@ -1,4 +1,5 @@
 import type { Snapshot, SnapshotFunction } from './api';
+import { comparableNetworks, snapshotNetwork } from './networks';
 
 export type MetricKey = 'cpu_instructions' | 'read_bytes' | 'write_bytes' | 'read_entries' | 'write_entries';
 
@@ -83,6 +84,8 @@ export interface FunctionRow {
   changePct: Record<MetricKey, number | null>;
   // core's pct_of_network_cap; null when the snapshot predates core reading network caps (0).
   pctOfNetworkCap: number | null;
+  // The network the snapshot was measured on; null when unknown (see snapshotNetwork).
+  network: string | null;
 }
 
 function emptyMetrics(): Record<MetricKey, number | null> {
@@ -90,9 +93,11 @@ function emptyMetrics(): Record<MetricKey, number | null> {
 }
 
 // The function's row for every snapshot, oldest first. Changes are taken against the last
-// snapshot that contained the function, so a gap in the history does not hide a jump.
+// snapshot that contained the function, so a gap in the history does not hide a jump. A change
+// across two different networks is null, as core compares such a function as new.
 export function functionHistory(snapshots: Snapshot[], name: string): FunctionRow[] {
   let previous: Record<MetricKey, number | null> | null = null;
+  let previousSnapshot: Snapshot | null = null;
   return snapshots.map(snapshot => {
     const fn = uniqueFunction(snapshot, name);
     const row: FunctionRow = {
@@ -103,16 +108,19 @@ export function functionHistory(snapshots: Snapshot[], name: string): FunctionRo
       values: emptyMetrics(),
       changePct: emptyMetrics(),
       pctOfNetworkCap: null,
+      network: snapshotNetwork(snapshot),
     };
     if (!fn) return row;
+    const comparable = previousSnapshot !== null && comparableNetworks(previousSnapshot, snapshot);
     for (const key of METRIC_KEYS) {
       const value = valueOf(fn, key);
-      const before = previous ? previous[key] : null;
+      const before = previous && comparable ? previous[key] : null;
       row.values[key] = value;
       row.changePct[key] = value !== null && before !== null && before !== 0 ? ((value - before) / before) * 100 : null;
     }
     row.pctOfNetworkCap = fn.pct_of_network_cap > 0 ? fn.pct_of_network_cap : null;
     previous = row.values;
+    previousSnapshot = snapshot;
     return row;
   });
 }
@@ -121,10 +129,12 @@ export function functionHistory(snapshots: Snapshot[], name: string): FunctionRo
 const REGRESSION_FACTOR = 1.1;
 
 // Whether any function's CPU grew by more than 10% between the last two snapshots. A function
-// that is missing from or repeated in either one has no measurement to compare.
+// that is missing from or repeated in either one has no measurement to compare, and two
+// snapshots from different networks are not compared at all.
 export function hasCpuRegression(snapshots: Snapshot[]): boolean {
   if (snapshots.length < 2) return false;
   const [previous, latest] = snapshots.slice(-2);
+  if (!comparableNetworks(previous, latest)) return false;
   return latest.functions.some(({ name }) => {
     const now = uniqueFunction(latest, name);
     const before = uniqueFunction(previous, name);
@@ -210,6 +220,8 @@ export function topMovers(
 
     let before: number | null = null;
     for (const s of earlier) {
+      // A measurement from another network is not comparable with the latest one.
+      if (!comparableNetworks(s, latest)) continue;
       const fn = uniqueFunction(s, name);
       const val = fn ? valueOf(fn, metric) : null;
       if (val !== null) {

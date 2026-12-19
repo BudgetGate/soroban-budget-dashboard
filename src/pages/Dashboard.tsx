@@ -1,7 +1,7 @@
 import { useState, useMemo, useCallback } from 'react';
 import { Zap, Clock, FlaskConical } from 'lucide-react';
 import type { SnapshotHistory } from '../api';
-import { comparisonRows, functionHistory, functionKey, functionSummaries, hasCpuRegression, MAX_COMPARED, METRIC_KEYS, toChartPoints, toRelativePoints } from '../metrics';
+import { comparisonRows, functionHistory, functionKey, functionSummaries, hasCpuRegression, MAX_COMPARED, METRIC_KEYS, toChartPoints } from '../metrics';
 import type { MetricKey } from '../metrics';
 import Header from '../components/Header';
 import ErrorBoundary from '../components/ErrorBoundary';
@@ -19,6 +19,7 @@ import TopMovers from '../components/TopMovers';
 import FunctionChanges from '../components/FunctionChanges';
 import SingleSnapshotGuide from '../components/SingleSnapshotGuide';
 import { capRuleApplies, findTrends } from '../trends';
+import { historyNetworks, latestNetworkChange, toRelativeByNetwork, withNetworkBreaks } from '../networks';
 import { clearRecentSources, forgetRecentSource, loadRecentSources, rememberRecentSource } from '../recentSources';
 import { useHistory } from '../useHistory';
 import type { FetchInfo, HistoryState } from '../useHistory';
@@ -89,20 +90,20 @@ function HistoryView({ history, fetchInfo, isSample, selection, onSelectionChang
     [snapshots]
   );
   const chartData = useMemo(
-    () => (selectedFunction !== null ? toChartPoints(visibleSnapshots, selectedFunction) : []),
+    () => (selectedFunction !== null ? withNetworkBreaks(toChartPoints(visibleSnapshots, selectedFunction), visibleSnapshots) : []),
     [visibleSnapshots, selectedFunction]
   );
   const comparison = useMemo(() => {
     if (selectedFunction !== null) return [];
     const series = selection.map((name, i) => ({ key: functionKey(name), name, color: COMPARE_COLORS[i], dash: COMPARE_DASHES[i] }));
     return COMPARE_METRICS.map(m => {
-      const data = comparisonRows(visibleSnapshots, selection, m.key);
+      const data = withNetworkBreaks(comparisonRows(visibleSnapshots, selection, m.key), visibleSnapshots);
       if (!relative) return { ...m, series, data, bases: undefined };
-      const shown = toRelativePoints(data, series.map(s => s.key));
+      const shown = toRelativeByNetwork(data, series.map(s => s.key));
       return { ...m, series, data: shown.points, bases: shown.bases };
     });
   }, [visibleSnapshots, selection, selectedFunction, relative]);
-  const relativeData = useMemo(() => (relative ? toRelativePoints(chartData, METRIC_KEYS) : null), [relative, chartData]);
+  const relativeData = useMemo(() => (relative ? toRelativeByNetwork(chartData, METRIC_KEYS) : null), [relative, chartData]);
   const shownData = relativeData ? relativeData.points : chartData;
   const bases = relativeData?.bases;
   const summaries = useMemo(() => functionSummaries(snapshots), [snapshots]);
@@ -114,6 +115,7 @@ function HistoryView({ history, fetchInfo, isSample, selection, onSelectionChang
   const trends = useMemo(() => findTrends(snapshots), [snapshots]);
   const capRuleUsable = useMemo(() => capRuleApplies(snapshots), [snapshots]);
   const hasRegression = useMemo(() => hasCpuRegression(snapshots), [snapshots]);
+  const networks = useMemo(() => historyNetworks(snapshots), [snapshots]);
 
   const onSelect = useCallback((name: string) => onSelectionChange(name === 'all' ? [] : [name]), [onSelectionChange]);
   const showAllFunctions = useCallback(() => onSelectionChange([]), [onSelectionChange]);
@@ -135,6 +137,18 @@ function HistoryView({ history, fetchInfo, isSample, selection, onSelectionChang
         </div>
       )}
 
+      {networks.length > 1 && (
+        <div role="note" aria-label="More than one network" className="glass-panel p-6 mb-8 border border-[#ffd400] bg-[#ffd400]/5">
+          <h2 className="text-sm font-bold text-[#ffd400] tracking-widest uppercase mb-1">More than one network</h2>
+          <p className="text-xs text-[#00ff9d]/80 leading-relaxed">
+            This history holds snapshots from <span className="normal-case">{networks.join(', ')}</span>. Costs from different networks are not
+            compared: changes, the regression card, trend alerts and top movers only compare snapshots from the same network, and the
+            charts break the line where the network changes. A snapshot written before core recorded its network counts as unknown and
+            is compared with either, as core does.
+          </p>
+        </div>
+      )}
+
       {snapshots.length === 1 && <SingleSnapshotGuide snapshot={snapshots[0]} />}
 
       {fetchInfo && (
@@ -151,6 +165,7 @@ function HistoryView({ history, fetchInfo, isSample, selection, onSelectionChang
         latestSnapshot={snapshots[snapshots.length - 1]}
         hasRegression={hasRegression}
         hasComparison={snapshots.length >= 2}
+        networkChangedTo={latestNetworkChange(snapshots)}
         functionCount={allFunctions.length}
       />
 

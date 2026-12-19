@@ -1,6 +1,7 @@
 import { memo } from 'react';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, ReferenceLine } from 'recharts';
 import type { RelativeBase, SeriesRow } from '../metrics';
+import { isNetworkBreak, NETWORK_CHANGE_KEY } from '../networks';
 
 export interface MetricSeries {
   key: string;
@@ -116,6 +117,15 @@ function MetricChart({ title, unit, data, series, bases, fitAxis }: MetricChartP
                     label={{ value: '0% no change', position: 'insideTopRight', fill: '#ffffff', fontSize: 10, fontFamily: 'monospace' }}
                   />
                 )}
+                {data.filter(isNetworkBreak).map(point => (
+                  <ReferenceLine
+                    key={point.commit}
+                    x={point.commit}
+                    stroke="#ffd400"
+                    strokeDasharray="4 4"
+                    label={{ value: `${point[NETWORK_CHANGE_KEY]} from here`, position: 'insideTopLeft', fill: '#ffd400', fontSize: 10, fontFamily: 'monospace' }}
+                  />
+                ))}
                 {series.length > 1 && (
                   <Legend
                     wrapperStyle={{ paddingTop: '24px', fontFamily: 'monospace', fontSize: '12px' }}
@@ -138,6 +148,11 @@ function MetricChart({ title, unit, data, series, bases, fitAxis }: MetricChartP
               </LineChart>
             </ResponsiveContainer>
           </div>
+          {data.some(isNetworkBreak) && (
+            <p className="text-[10px] text-[#ffd400] uppercase mt-2">
+              The line stops where the network changes: costs from different networks are not compared.
+            </p>
+          )}
           {notes.map(note => (
             <p key={note} className="text-[10px] text-[#00ff9d]/70 uppercase mt-2">{note}</p>
           ))}

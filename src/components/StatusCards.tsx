@@ -6,11 +6,19 @@ interface StatusCardsProps {
   hasRegression: boolean;
   // False with a single snapshot: there is nothing to compare, so no regression state either.
   hasComparison: boolean;
+  // The network the latest snapshot moved to, when the one before it was measured on another:
+  // the two are not compared, so there is no regression state either.
+  networkChangedTo?: string | null;
   functionCount: number;
 }
 
-function StatusCards({ latestSnapshot, hasRegression, hasComparison, functionCount }: StatusCardsProps) {
-  const regressionStatus = !hasComparison ? 'Not enough snapshots' : hasRegression ? 'Regression Detected' : 'Clear';
+function StatusCards({ latestSnapshot, hasRegression, hasComparison: enoughSnapshots, networkChangedTo = null, functionCount }: StatusCardsProps) {
+  const hasComparison = enoughSnapshots && networkChangedTo === null;
+  const regressionStatus = !enoughSnapshots
+    ? 'Not enough snapshots'
+    : networkChangedTo !== null
+      ? 'Network changed'
+      : hasRegression ? 'Regression Detected' : 'Clear';
   // Tailwind classes for each state: no comparison, clear, regression.
   const tone = (none: string, clear: string, regression: string) =>
     !hasComparison ? none : regressionStatus === 'Clear' ? clear : regression;
@@ -37,7 +45,11 @@ function StatusCards({ latestSnapshot, hasRegression, hasComparison, functionCou
             {regressionStatus}
           </p>
           <p className={`text-[10px] uppercase mt-1 ${tone('text-[#00ff9d]/50', 'text-[#00ff9d]/50', 'text-[#ff0080]/60')}`}>
-            {hasComparison ? 'Monitors resource usage spikes >10%.' : 'Needs two snapshots to compare for CPU spikes >10%.'}
+            {hasComparison
+              ? 'Monitors resource usage spikes >10%.'
+              : networkChangedTo !== null
+                ? <>The latest snapshot is on <span className="normal-case">{networkChangedTo}</span>; the one before is on another network, so they are not compared.</>
+                : 'Needs two snapshots to compare for CPU spikes >10%.'}
           </p>
         </div>
         <div className="relative z-10">
