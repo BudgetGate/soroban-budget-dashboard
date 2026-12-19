@@ -74,3 +74,141 @@
     pointer-events: none;
   }
 }
+
+/* Printing (#159): dark text on white, without controls or effects, and without cutting a chart
+   or a table row between pages. Chart lines print black; each series keeps its dash pattern, so
+   series stay apart in black and white. */
+@media print {
+  @page {
+    margin: 12mm;
+  }
+
+  html,
+  body {
+    background: #fff !important;
+    color: #000 !important;
+  }
+
+  body::after {
+    display: none !important;
+  }
+
+  *,
+  *::before,
+  *::after {
+    background: transparent !important;
+    color: #000 !important;
+    border-color: #999 !important;
+    box-shadow: none !important;
+    text-shadow: none !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    animation: none !important;
+    transition: none !important;
+    opacity: 1 !important;
+  }
+
+  /* Controls: they do nothing on paper. A function name is a button, so plain buttons print as text. */
+  input,
+  select,
+  fieldset,
+  [role='combobox'],
+  .glass-button,
+  [data-print='hide'] {
+    display: none !important;
+  }
+
+  button {
+    border: 0 !important;
+    padding: 0 !important;
+    font: inherit;
+    text-decoration: none !important;
+  }
+
+  .print-summary {
+    display: block !important;
+    margin-bottom: 8mm;
+    border: 1px solid #000 !important;
+    padding: 4mm;
+  }
+
+  .print-summary h2 {
+    font-size: 14pt;
+    font-weight: bold;
+    margin-bottom: 2mm;
+  }
+
+  .print-summary dl div {
+    display: flex;
+    gap: 4mm;
+  }
+
+  .print-summary dt {
+    font-weight: bold;
+    min-width: 32mm;
+  }
+
+  .print-summary dd {
+    word-break: break-all;
+  }
+
+  /* Keep each chart, panel and row on one page; repeat a table's header row on every page. */
+  section,
+  li,
+  tr,
+  .recharts-wrapper {
+    break-inside: avoid;
+  }
+
+  thead {
+    display: table-header-group;
+  }
+
+  /* Fit wide tables to the page instead of cutting their last columns. */
+  table {
+    width: 100% !important;
+    font-size: 8pt !important;
+  }
+
+  th,
+  td {
+    white-space: normal !important;
+    padding: 1mm 1.5mm !important;
+  }
+
+  .overflow-x-auto,
+  .overflow-hidden {
+    overflow: visible !important;
+  }
+
+  .recharts-line-curve,
+  .recharts-reference-line-line {
+    stroke: #000 !important;
+  }
+
+  .recharts-dot,
+  .recharts-active-dot circle {
+    fill: #000 !important;
+    stroke: #000 !important;
+  }
+
+  .recharts-cartesian-grid line {
+    stroke: #ccc !important;
+  }
+
+  .recharts-text,
+  .recharts-label,
+  .recharts-legend-item-text {
+    fill: #000 !important;
+    color: #000 !important;
+  }
+
+  .recharts-cartesian-axis-line {
+    stroke: #000 !important;
+  }
+
+  .recharts-legend-item line,
+  .recharts-legend-item path {
+    stroke: #000 !important;
+  }
+}

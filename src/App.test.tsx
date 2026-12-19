@@ -1,6 +1,6 @@
 import { cloneElement, isValidElement } from 'react';
 import type { ComponentProps } from 'react';
-import { render, screen, fireEvent, within, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, within, waitFor, act } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import App from './App';
@@ -155,6 +155,42 @@ describe('Dashboard App UI Component', () => {
     expect(await screen.findByText('Clear')).toBeInTheDocument();
     expect(screen.queryByRole('note', { name: 'Single snapshot' })).not.toBeInTheDocument();
     expect(screen.queryByText('Not enough snapshots')).not.toBeInTheDocument();
+  });
+
+  describe('print summary', () => {
+    it('names the sample data, the network, the latest commit and the time of printing', async () => {
+      fetchHistory.mockResolvedValue({ snapshots: [snapshot('aaaaaaa', [fn('mint', 100)]), snapshot('bbbbbbb1234', [fn('mint', 100)])] });
+      render(<App />);
+
+      const summary = (await screen.findByText('Budget Gate cost report')).parentElement!;
+      expect(summary).toHaveClass('hidden');
+      expect(summary).toHaveTextContent('Sample data: built-in examples, not measurements of any contract');
+      expect(summary).toHaveTextContent('Networktestnet');
+      expect(summary).toHaveTextContent('Latest commitbbbbbbb1234');
+      expect(summary).toHaveTextContent('Printed');
+    });
+
+    it('names the applied source, an unknown network and the time printing starts', async () => {
+      fetchHistory.mockResolvedValue({ snapshots: [{ ...snapshot('', [fn('mint', 100)]), generated_at: '' }] });
+      render(<App />);
+      await screen.findByText('Budget Gate cost report');
+      fireEvent.change(screen.getByPlaceholderText('DATASOURCE_URL'), { target: { value: 'github://acme/vault/main/history.json' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Refresh Data' }));
+
+      await waitFor(() =>
+        expect(screen.getByText('Budget Gate cost report').parentElement!).toHaveTextContent('Sourcegithub://acme/vault/main/history.json'),
+      );
+      const summary = screen.getByText('Budget Gate cost report').parentElement!;
+      expect(summary).toHaveTextContent('Networknot recorded');
+      expect(summary).toHaveTextContent('Latest commitnot recorded');
+
+      const printedAt = new Date(Date.UTC(2026, 11, 19, 9, 30));
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(printedAt);
+      act(() => { window.dispatchEvent(new Event('beforeprint')); });
+      vi.useRealTimers();
+      expect(summary).toHaveTextContent(`Printed${printedAt.toLocaleString()}`);
+    });
   });
 
   it('labels the built-in history as sample data, with no demo button or sync badge', async () => {

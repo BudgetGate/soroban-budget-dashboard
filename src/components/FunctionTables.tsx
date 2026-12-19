@@ -181,7 +181,7 @@ function FunctionsTableView({ summaries, onSelect, sourceKey }: FunctionsTablePr
             Latest measurement of each function, with the change since its previous one. Select a function for its full history.
           </p>
         </div>
-        <div className="shrink-0">
+        <div data-print="hide" className="shrink-0">
           <label htmlFor="function-grouping" className="block text-xs text-[#00ff9d] font-bold uppercase tracking-widest mb-1">
             Group by contract
           </label>

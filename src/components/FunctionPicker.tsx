@@ -158,7 +158,7 @@ function FunctionPicker({ summaries, selection, maxCompared, onToggle, onSelectA
   };
 
   return (
-    <div className="flex items-start gap-3 w-full sm:w-auto">
+    <div data-print="hide" className="flex items-start gap-3 w-full sm:w-auto">
       <label htmlFor="function-picker" className="text-xs text-[#00ff9d] font-bold uppercase tracking-widest pt-3">
         Function:
       </label>

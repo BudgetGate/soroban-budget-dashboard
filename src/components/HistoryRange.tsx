@@ -20,7 +20,7 @@ function HistoryRange({ data, range, onChange }: HistoryRangeProps) {
   const count = range.endIndex - range.startIndex + 1;
 
   return (
-    <section className="p-6 border-b border-[#00ff9d]/20" aria-label="History range">
+    <section data-print="hide" className="p-6 border-b border-[#00ff9d]/20" aria-label="History range">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3">
         <p className="text-xs text-[#00ff9d] uppercase" role="status" aria-label="Visible range">
           {whole

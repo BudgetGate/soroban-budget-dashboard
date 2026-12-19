@@ -21,7 +21,7 @@ function Header({ onApplySource, recentSources, onRemoveRecent, onClearRecent }:
         </div>
       </div>
 
-      <div className="flex items-center gap-4 text-sm w-full md:w-auto relative z-10 flex-wrap">
+      <div data-print="hide" className="flex items-center gap-4 text-sm w-full md:w-auto relative z-10 flex-wrap">
         <a
           href="https://budgetgate.github.io/docs/dashboard/"
           target="_blank"

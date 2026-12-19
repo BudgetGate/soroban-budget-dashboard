@@ -112,7 +112,7 @@ function TopMovers({ snapshots, onSelect }: TopMoversProps) {
           <h2 className="text-sm font-bold tracking-widest uppercase">Top movers</h2>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
+        <div data-print="hide" className="flex flex-wrap items-center gap-3">
           <label className="text-[10px] text-[#00ff9d]/70 uppercase tracking-widest flex items-center gap-2">
             Metric
             <select
