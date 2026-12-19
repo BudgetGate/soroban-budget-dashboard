@@ -1,5 +1,7 @@
 import { memo } from 'react';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, ReferenceLine } from 'recharts';
+import HelpTip from './HelpTip';
+import { helpFor } from '../metricHelp';
 import type { RelativeBase, SeriesRow } from '../metrics';
 
 export interface MetricSeries {
@@ -60,7 +62,8 @@ function MetricChart({ title, unit, data, series, bases, fitAxis }: MetricChartP
   return (
     <section className="p-6 bg-black/40 border-t border-[#00ff9d]/20" aria-label={title}>
       <h3 className="text-sm font-bold text-[#00ff9d] uppercase tracking-widest mb-4">
-        {title}{' '}
+        {title}
+        {helpFor(title) && <HelpTip help={helpFor(title)!} />}{' '}
         <span className="text-[#00ff9d]/60 font-normal">
           ({relative ? `% change since ${data[0]?.commit ?? 'the first snapshot'}` : unit})
         </span>

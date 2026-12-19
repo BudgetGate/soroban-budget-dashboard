@@ -3,6 +3,7 @@ import type { ComponentProps } from 'react';
 import { render, screen, fireEvent, within, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { HELP } from './metricHelp';
 import App from './App';
 import * as api from './api';
 import type { Snapshot, SnapshotFunction, SnapshotHistory } from './api';
@@ -967,5 +968,86 @@ describe('Dashboard App UI Component', () => {
       const changes = await screen.findByRole('region', { name: 'Function changes' });
       expect(within(changes).getByText('No functions were added or removed across the recorded commits.')).toBeInTheDocument();
     });
+  });
+});
+
+describe('metric help', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.localStorage.clear();
+  });
+
+  const load = async () => {
+    fetchHistory.mockResolvedValue({ snapshots: [snapshot('aaaaaaa1111', [fn('mint', 100)]), snapshot('bbbbbbb2222', [fn('mint', 120)])] });
+    render(<App />);
+    await screen.findByRole('table', { name: 'All functions' });
+  };
+
+  it('explains a column header on request, with a link to the docs', async () => {
+    await load();
+    const table = screen.getByRole('table', { name: 'All functions' });
+    const button = within(table).getByRole('button', { name: 'About Read bytes' });
+    expect(button).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(button);
+    expect(button).toHaveAttribute('aria-expanded', 'true');
+    const panel = screen.getByRole('region', { name: 'Explanation of Read bytes' });
+    expect(within(panel).getByText(/reads of live contract storage are not included/)).toBeInTheDocument();
+    expect(within(panel).getByRole('link', { name: 'More in the docs' })).toHaveAttribute('href', 'https://budgetgate.github.io/docs/dashboard/documentation#what-the-page-shows');
+  });
+
+  it('closes with Escape and gives the focus back, and with a click elsewhere', async () => {
+    await load();
+    const table = screen.getByRole('table', { name: 'All functions' });
+    const button = within(table).getByRole('button', { name: 'About CPU instructions' });
+    button.focus();
+    fireEvent.click(button);
+    expect(screen.getByRole('region', { name: 'Explanation of CPU instructions' })).toBeInTheDocument();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('region', { name: 'Explanation of CPU instructions' })).not.toBeInTheDocument();
+    expect(button).toHaveFocus();
+
+    fireEvent.click(button);
+    fireEvent.mouseDown(document.body);
+    expect(screen.queryByRole('region', { name: 'Explanation of CPU instructions' })).not.toBeInTheDocument();
+  });
+
+  it('shows one explanation at a time per button, and it is the same text as the guide', async () => {
+    await load();
+    const table = screen.getByRole('table', { name: 'All functions' });
+    fireEvent.click(within(table).getByRole('button', { name: 'About Of network cap' }));
+    expect(screen.getByRole('region', { name: 'Explanation of Of network cap' })).toHaveTextContent(/per-transaction network limit/);
+    fireEvent.keyDown(document, { key: 'Escape' });
+    fireEvent.click(within(table).getByRole('button', { name: 'About All footprint entries' }));
+    const entries = screen.getByRole('region', { name: 'Explanation of All footprint entries' });
+    expect(entries).toHaveTextContent(HELP.READ_ENTRIES.text);
+  });
+
+  it('explains a chart title', async () => {
+    drawCharts.drawn = true;
+    try {
+      await load();
+      const chart = screen.getByRole('region', { name: 'Ledger bytes' });
+      fireEvent.click(within(chart).getByRole('button', { name: 'About Ledger bytes' }));
+      expect(within(chart).getByRole('region', { name: 'Explanation of Ledger bytes' })).toHaveTextContent(/diskReadBytes/);
+    } finally {
+      drawCharts.drawn = false;
+    }
+  });
+
+  it('folds the telemetry guide and remembers it', async () => {
+    await load();
+    const toggle = screen.getByRole('button', { name: /Telemetry Guide/ });
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByText(/FOOTPRINT ENTRIES:/)).toBeInTheDocument();
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByText(/FOOTPRINT ENTRIES:/)).not.toBeInTheDocument();
+    expect(window.localStorage.getItem('soroban-budget-dashboard:guide-open')).toBe('false');
+  });
+
+  it('starts with the guide folded when it was folded before', async () => {
+    window.localStorage.setItem('soroban-budget-dashboard:guide-open', 'false');
+    await load();
+    expect(screen.getByRole('button', { name: /Telemetry Guide/ })).toHaveAttribute('aria-expanded', 'false');
   });
 });

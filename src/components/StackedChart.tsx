@@ -1,6 +1,8 @@
 import { memo, useId, useMemo, useState } from 'react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
 import type { Snapshot } from '../api';
+import HelpTip from './HelpTip';
+import { helpFor } from '../metricHelp';
 import { stackedSeries } from '../metrics';
 import type { MetricKey } from '../metrics';
 
@@ -32,7 +34,7 @@ function StackedChart({ title, unit, metric, snapshots }: StackedChartProps) {
   return (
     <section className="p-6 bg-black/40 border-t border-[#00ff9d]/20" aria-label={`${title} by function`}>
       <h3 className="text-sm font-bold text-[#00ff9d] uppercase tracking-widest mb-4">
-        {title} by function <span className="text-[#00ff9d]/60 font-normal">({unit})</span>
+        {title} by function{helpFor(title) && <HelpTip help={helpFor(title)!} />}{' '}<span className="text-[#00ff9d]/60 font-normal">({unit})</span>
       </h3>
       {reported ? (
         <div className="h-[300px] w-full">

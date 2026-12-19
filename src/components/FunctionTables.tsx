@@ -1,5 +1,7 @@
 import { memo, useMemo, useState } from 'react';
 import { ArrowLeft, ChevronRight, ListTree, History } from 'lucide-react';
+import HelpTip from './HelpTip';
+import { helpFor } from '../metricHelp';
 import { groupFunctionSummaries } from '../metrics';
 import type { FunctionGroup, FunctionGroupSeparator, FunctionRow, FunctionSummary, MetricKey } from '../metrics';
 
@@ -101,8 +103,8 @@ function SummaryTable({
           <tr className="border-b border-[#00ff9d]/20">
             <th className={th} scope="col">Function</th>
             <th className={th} scope="col">Measured at</th>
-            {COLUMNS.map(c => <th key={c.key} className={`${th} text-right`} scope="col">{c.label}</th>)}
-            <th className={`${th} text-right`} scope="col">Of network cap</th>
+            {COLUMNS.map(c => <th key={c.key} className={`${th} text-right`} scope="col">{c.label}<HelpTip help={helpFor(c.label)!} /></th>)}
+            <th className={`${th} text-right`} scope="col">Of network cap<HelpTip help={helpFor('Of network cap')!} /></th>
           </tr>
         </thead>
         <tbody>
@@ -265,8 +267,8 @@ function FunctionHistoryTableView({ name, rows, onBack }: FunctionHistoryTablePr
             <tr className="border-b border-[#00ff9d]/20">
               <th className={th} scope="col">Commit</th>
               <th className={th} scope="col">Generated</th>
-              {COLUMNS.map(c => <th key={c.key} className={`${th} text-right`} scope="col">{c.label}</th>)}
-              <th className={`${th} text-right`} scope="col">Of network cap</th>
+              {COLUMNS.map(c => <th key={c.key} className={`${th} text-right`} scope="col">{c.label}<HelpTip help={helpFor(c.label)!} /></th>)}
+              <th className={`${th} text-right`} scope="col">Of network cap<HelpTip help={helpFor('Of network cap')!} /></th>
             </tr>
           </thead>
           <tbody>
