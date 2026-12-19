@@ -7,9 +7,11 @@ interface StatusCardsProps {
   // False with a single snapshot: there is nothing to compare, so no regression state either.
   hasComparison: boolean;
   functionCount: number;
+  // The largest CPU rise, in the tables' wording; shown with a regression.
+  regressionDetail?: string;
 }
 
-function StatusCards({ latestSnapshot, hasRegression, hasComparison, functionCount }: StatusCardsProps) {
+function StatusCards({ latestSnapshot, hasRegression, hasComparison, functionCount, regressionDetail }: StatusCardsProps) {
   const regressionStatus = !hasComparison ? 'Not enough snapshots' : hasRegression ? 'Regression Detected' : 'Clear';
   // Tailwind classes for each state: no comparison, clear, regression.
   const tone = (none: string, clear: string, regression: string) =>
@@ -39,6 +41,7 @@ function StatusCards({ latestSnapshot, hasRegression, hasComparison, functionCou
           <p className={`text-[10px] uppercase mt-1 ${tone('text-[#00ff9d]/50', 'text-[#00ff9d]/50', 'text-[#ff0080]/60')}`}>
             {hasComparison ? 'Monitors resource usage spikes >10%.' : 'Needs two snapshots to compare for CPU spikes >10%.'}
           </p>
+          {hasComparison && hasRegression && regressionDetail && <p className="text-[10px] text-[#ff0080] uppercase mt-1 normal-case">{regressionDetail}</p>}
         </div>
         <div className="relative z-10">
           {!hasComparison ? (

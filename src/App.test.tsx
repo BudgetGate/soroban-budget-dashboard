@@ -969,3 +969,76 @@ describe('Dashboard App UI Component', () => {
     });
   });
 });
+
+describe('change mode in the tables', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.localStorage.clear();
+  });
+
+  const withEntries = (commit: string, cpu: number, entries: number): Snapshot => ({
+    ...snapshot(commit, [{ ...fn('mint', cpu), read_entries: entries, write_entries: 0 }]),
+  });
+  const load = async () => {
+    fetchHistory.mockResolvedValue({ snapshots: [withEntries('aaaaaaa1111', 1000, 0), withEntries('bbbbbbb2222', 1500, 3)] });
+    render(<App />);
+    await screen.findByRole('group', { name: 'Show changes as' });
+  };
+  const choose = (name: string) => fireEvent.click(within(screen.getByRole('group', { name: 'Show changes as' })).getByRole('button', { name }));
+
+  it('shows percent by default, and a rise from zero as a number', async () => {
+    await load();
+    const row = screen.getByRole('row', { name: /mint/ });
+    expect(within(row).getByText('+50%')).toBeInTheDocument();
+    expect(within(row).getByText('+3 entries')).toBeInTheDocument();
+  });
+
+  it('switches both tables, and keeps the choice', async () => {
+    await load();
+    choose('Both');
+    const row = screen.getByRole('row', { name: /mint/ });
+    expect(within(row).getByText('+500 instructions (+50%)')).toBeInTheDocument();
+    expect(within(row).getByText('+3 entries')).toBeInTheDocument();
+    expect(window.localStorage.getItem('soroban-budget-dashboard:change-mode')).toBe('both');
+
+    fireEvent.click(within(screen.getByRole('table', { name: 'All functions' })).getByRole('button', { name: 'Show history of mint' }));
+    const history = screen.getByRole('region', { name: 'History of mint' });
+    expect(within(history).getByText('+500 instructions (+50%)')).toBeInTheDocument();
+    choose('Number');
+    expect(within(history).getByText('+500 instructions')).toBeInTheDocument();
+    expect(within(history).queryByText(/\+50%/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Number' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('starts from the stored choice', async () => {
+    window.localStorage.setItem('soroban-budget-dashboard:change-mode', 'number');
+    await load();
+    expect(screen.getByRole('button', { name: 'Number' })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(screen.getByRole('row', { name: /mint/ })).getByText('+500 instructions')).toBeInTheDocument();
+  });
+
+  it('measures against the first snapshot or a chosen commit', async () => {
+    fetchHistory.mockResolvedValue({ snapshots: [withEntries('aaaaaaa1111', 1000, 0), withEntries('bbbbbbb2222', 2000, 0), withEntries('ccccccc3333', 2500, 0)] });
+    render(<App />);
+    await screen.findByRole('group', { name: 'Show changes as' });
+    const select = screen.getByRole('combobox', { name: /Compared with/ });
+    expect(within(screen.getByRole('row', { name: /mint/ })).getByText('+25%')).toBeInTheDocument();
+    fireEvent.change(select, { target: { value: 'first' } });
+    expect(within(screen.getByRole('row', { name: /mint/ })).getByText('+150%')).toBeInTheDocument();
+    fireEvent.change(select, { target: { value: 'commit:bbbbbbb' } });
+    expect(within(screen.getByRole('row', { name: /mint/ })).getByText('+25%')).toBeInTheDocument();
+  });
+
+  it('marks a large percentage of a small base', async () => {
+    fetchHistory.mockResolvedValue({ snapshots: [withEntries('aaaaaaa1111', 1000, 2), withEntries('bbbbbbb2222', 1000, 3)] });
+    render(<App />);
+    await screen.findByRole('group', { name: 'Show changes as' });
+    expect(within(screen.getByRole('row', { name: /mint/ })).getByText('small base')).toBeInTheDocument();
+  });
+
+  it('names the function and the numbers on the regression card', async () => {
+    fetchHistory.mockResolvedValue({ snapshots: [withEntries('aaaaaaa1111', 1000, 1), withEntries('bbbbbbb2222', 1500, 1)] });
+    render(<App />);
+    expect(await screen.findByText('mint: CPU +500 instructions (+50%)')).toBeInTheDocument();
+  });
+});

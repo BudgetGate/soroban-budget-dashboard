@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { Snapshot, SnapshotFunction } from './api';
-import { compareFunctionNames, comparisonRows, functionChanges, functionHistory, functionKey, functionSummaries, groupFunctionSummaries, hasCpuRegression, METRIC_KEYS, metricValue, OTHER_KEY, STACK_NAMED, stackedSeries, toChartPoints, topMovers, toRelativePoints } from './metrics';
+import { compareFunctionNames, comparisonRows, cpuRegressions, functionChanges, functionHistory, functionKey, functionSummaries, groupFunctionSummaries, hasCpuRegression, METRIC_KEYS, metricValue, OTHER_KEY, STACK_NAMED, stackedSeries, toChartPoints, topMovers, toRelativePoints } from './metrics';
 import type { ChartPoint, FunctionRow, MetricKey } from './metrics';
 
 function fn(name: string, overrides: Partial<SnapshotFunction> = {}): SnapshotFunction {
@@ -499,5 +499,77 @@ describe('stackedSeries', () => {
 
   it('is empty for an empty history', () => {
     expect(stackedSeries([], 'cpu_instructions', false)).toEqual({ parts: [], rows: [], grouped: [] });
+  });
+});
+
+describe('change against a base', () => {
+  const at = (commit: string, cpu: number, write: number, name = 'mint'): Snapshot => ({
+    ...snapshot([fn(name, { cpu_instructions: cpu, write_bytes: write })]),
+    commit_sha: commit,
+  });
+  const gap = (commit: string): Snapshot => ({ ...snapshot([]), commit_sha: commit });
+
+  it('gives the number as well as the percentage, against the previous snapshot', () => {
+    const rows = functionHistory([at('aaaaaaa1', 100, 0), at('bbbbbbb2', 150, 0)], 'mint');
+    expect(rows[1].change.cpu_instructions).toBe(50);
+    expect(rows[1].changePct.cpu_instructions).toBe(50);
+    expect(rows[1].base.cpu_instructions).toBe(100);
+    expect(rows[0].change.cpu_instructions).toBeNull();
+  });
+
+  it('has a number but no percentage for a rise from zero', () => {
+    const rows = functionHistory([at('aaaaaaa1', 100, 0), at('bbbbbbb2', 100, 64)], 'mint');
+    expect(rows[1].change.write_bytes).toBe(64);
+    expect(rows[1].changePct.write_bytes).toBeNull();
+  });
+
+  it('shows a fall to zero as minus 100%', () => {
+    const rows = functionHistory([at('aaaaaaa1', 100, 64), at('bbbbbbb2', 100, 0)], 'mint');
+    expect(rows[1].change.write_bytes).toBe(-64);
+    expect(rows[1].changePct.write_bytes).toBe(-100);
+  });
+
+  it('measures across a gap, and leaves a missing snapshot unknown', () => {
+    const rows = functionHistory([at('aaaaaaa1', 100, 8), gap('bbbbbbb2'), at('ccccccc3', 300, 8)], 'mint');
+    expect(rows[1].change.cpu_instructions).toBeNull();
+    expect(rows[2].change.cpu_instructions).toBe(200);
+    expect(rows[2].changePct.cpu_instructions).toBe(200);
+  });
+
+  it('keeps very large numbers exact', () => {
+    const rows = functionHistory([at('aaaaaaa1', 1, 8), at('bbbbbbb2', 9_000_000_000_000, 8)], 'mint');
+    expect(rows[1].change.cpu_instructions).toBe(8_999_999_999_999);
+  });
+
+  it('measures against the first snapshot, or against a chosen commit', () => {
+    const snaps = [at('aaaaaaa1', 100, 8), at('bbbbbbb2', 200, 8), at('ccccccc3', 300, 8)];
+    const first = functionHistory(snaps, 'mint', { kind: 'first' });
+    expect(first.map(r => r.change.cpu_instructions)).toEqual([null, 100, 200]);
+    const chosen = functionHistory(snaps, 'mint', { kind: 'commit', commit: 'bbbbbbb' });
+    expect(chosen.map(r => r.change.cpu_instructions)).toEqual([-100, null, 100]);
+    expect(chosen[0].changePct.cpu_instructions).toBe(-50);
+  });
+
+  it('has no change when the chosen commit does not contain the function', () => {
+    const rows = functionHistory([at('aaaaaaa1', 100, 8), gap('bbbbbbb2'), at('ccccccc3', 300, 8)], 'mint', { kind: 'commit', commit: 'bbbbbbb' });
+    expect(rows.every(r => r.change.cpu_instructions === null)).toBe(true);
+    expect(functionHistory([at('aaaaaaa1', 100, 8)], 'mint', { kind: 'commit', commit: 'zzzzzzz' })[0].change.cpu_instructions).toBeNull();
+  });
+
+  it('lets the summaries follow the base', () => {
+    const snaps = [at('aaaaaaa1', 100, 8), at('bbbbbbb2', 200, 8), at('ccccccc3', 300, 8)];
+    expect(functionSummaries(snaps)[0].latest.change.cpu_instructions).toBe(100);
+    expect(functionSummaries(snaps, { kind: 'first' })[0].latest.change.cpu_instructions).toBe(200);
+  });
+
+  it('lists the CPU regressions with their numbers, the largest first, and a rise from zero before any', () => {
+    const before = snapshot([fn('a', { cpu_instructions: 100 }), fn('b', { cpu_instructions: 100 }), fn('c', { cpu_instructions: 0 })]);
+    const after = { ...snapshot([fn('a', { cpu_instructions: 150 }), fn('b', { cpu_instructions: 300 }), fn('c', { cpu_instructions: 5 })]), commit_sha: 'next' };
+    expect(cpuRegressions([before, after])).toEqual([
+      { name: 'c', before: 0, after: 5, pct: null },
+      { name: 'b', before: 100, after: 300, pct: 200 },
+      { name: 'a', before: 100, after: 150, pct: 50 },
+    ]);
+    expect(cpuRegressions([before])).toEqual([]);
   });
 });

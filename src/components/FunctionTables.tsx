@@ -1,6 +1,8 @@
 import { memo, useMemo, useState } from 'react';
 import { ArrowLeft, ChevronRight, ListTree, History } from 'lucide-react';
 import { groupFunctionSummaries } from '../metrics';
+import { formatChange, isSmallBase } from '../changeFormat';
+import type { ChangeMode } from '../changeFormat';
 import type { FunctionGroup, FunctionGroupSeparator, FunctionRow, FunctionSummary, MetricKey } from '../metrics';
 
 const COLUMNS: { key: MetricKey; label: string }[] = [
@@ -28,11 +30,8 @@ function formatValue(value: number | null): string {
   return value === null ? 'not reported' : integer.format(value);
 }
 
-function formatChange(change: number | null): string | null {
-  if (change === null) return null;
-  const rounded = Math.round(change * 10) / 10;
-  if (rounded === 0) return '±0%';
-  return `${rounded > 0 ? '+' : ''}${rounded}%`;
+function formatPct(change: number): string {
+  return formatChange('cpu_instructions', { delta: 1, pct: change, base: 1 }, 'percent') ?? '';
 }
 
 function formatCommit(commit: string): string {
@@ -50,7 +49,7 @@ function functionCount(count: number): string {
 function largestChangeText(group: FunctionGroup): string {
   if (!group.largestChange) return 'Largest change not reported';
   const metric = COLUMNS.find(column => column.key === group.largestChange?.metric);
-  return `Largest change: ${group.largestChange.functionName} ${metric?.label ?? group.largestChange.metric} ${formatChange(group.largestChange.changePct)}`;
+  return `Largest change: ${group.largestChange.functionName} ${metric?.label ?? group.largestChange.metric} ${formatPct(group.largestChange.changePct)}`;
 }
 
 function groupingStorageKey(sourceKey: string): string {
@@ -69,16 +68,21 @@ function readStoredGrouping(sourceKey: string): '' | FunctionGroupSeparator {
 const th = 'px-4 py-3 text-left text-[10px] font-bold uppercase tracking-widest text-[#00ff9d]/70 whitespace-nowrap';
 const td = 'px-4 py-3 text-xs whitespace-nowrap';
 
-function MetricCell({ row, metric }: { row: FunctionRow; metric: MetricKey }) {
+function MetricCell({ row, metric, mode }: { row: FunctionRow; metric: MetricKey; mode: ChangeMode }) {
   const value = row.values[metric];
-  const change = formatChange(row.changePct[metric]);
-  const up = (row.changePct[metric] ?? 0) > 0;
+  const measured = { delta: row.change[metric], pct: row.changePct[metric], base: row.base[metric] };
+  const change = formatChange(metric, measured, mode);
+  const up = (measured.delta ?? 0) > 0;
+  const small = isSmallBase({ ...measured, metric });
   return (
     <td className={`${td} text-right ${value === null ? 'text-[#00ff9d]/40' : 'text-white'}`}>
       {formatValue(value)}
       {change && (
         // The sign carries the direction; color only repeats it.
-        <span className={`ml-2 ${up ? 'text-[#ff0080]' : 'text-[#00ff9d]/60'}`}>{change}</span>
+        <span className={`ml-2 ${small ? 'text-[#00ff9d]/40' : up ? 'text-[#ff0080]' : 'text-[#00ff9d]/60'}`}>
+          {change}
+          {small && <span className="ml-1 text-[10px] uppercase" title="A large percentage of a very small value">small base</span>}
+        </span>
       )}
     </td>
   );
@@ -88,10 +92,12 @@ function SummaryTable({
   summaries,
   onSelect,
   caption,
+  mode,
 }: {
   summaries: FunctionSummary[];
   onSelect: (name: string) => void;
   caption: string;
+  mode: ChangeMode;
 }) {
   return (
     <div className="overflow-x-auto">
@@ -125,7 +131,7 @@ function SummaryTable({
               </td>
               {latest.present ? (
                 <>
-                  {COLUMNS.map(c => <MetricCell key={c.key} row={latest} metric={c.key} />)}
+                  {COLUMNS.map(c => <MetricCell key={c.key} row={latest} metric={c.key} mode={mode} />)}
                   <td className={`${td} text-right text-[#00ff9d]/70`}>{formatCap(latest.pctOfNetworkCap)}</td>
                 </>
               ) : (
@@ -144,12 +150,13 @@ interface FunctionsTableProps {
   onSelect: (name: string) => void;
   // Identifies the data source, so the grouping choice is remembered per source.
   sourceKey: string;
+  mode: ChangeMode;
 }
 
 // Latest measurement of every function in the history; each row opens that function's history.
 // Grouping by contract is off by default and only inferred from function names, so it is
 // presented as a display choice rather than a property of the snapshot.
-function FunctionsTableView({ summaries, onSelect, sourceKey }: FunctionsTableProps) {
+function FunctionsTableView({ summaries, onSelect, sourceKey, mode }: FunctionsTableProps) {
   const [choice, setChoice] = useState(() => ({ sourceKey, separator: readStoredGrouping(sourceKey) }));
   const separator = choice.sourceKey === sourceKey ? choice.separator : readStoredGrouping(sourceKey);
 
@@ -178,7 +185,7 @@ function FunctionsTableView({ summaries, onSelect, sourceKey }: FunctionsTablePr
             <ListTree className="w-4 h-4" /> Functions
           </h3>
           <p className="text-[10px] text-[#00ff9d]/50 uppercase">
-            Latest measurement of each function, with the change since its previous one. Select a function for its full history.
+            Latest measurement of each function, with the change against the snapshot chosen above. Select a function for its full history.
           </p>
         </div>
         <div className="shrink-0">
@@ -205,7 +212,7 @@ function FunctionsTableView({ summaries, onSelect, sourceKey }: FunctionsTablePr
       </div>
 
       {!grouped ? (
-        <SummaryTable summaries={summaries} onSelect={onSelect} caption="All functions" />
+        <SummaryTable summaries={summaries} onSelect={onSelect} caption="All functions" mode={mode} />
       ) : (
         <div className="space-y-4">
           {grouped.groups.map(group => (
@@ -214,7 +221,7 @@ function FunctionsTableView({ summaries, onSelect, sourceKey }: FunctionsTablePr
                 <span className="font-bold">{group.name}</span>
                 <span className="text-[#00ff9d]/60"> · {functionCount(group.summaries.length)} · {largestChangeText(group)}</span>
               </summary>
-              <SummaryTable summaries={group.summaries} onSelect={onSelect} caption={`Functions in ${group.name}`} />
+              <SummaryTable summaries={group.summaries} onSelect={onSelect} caption={`Functions in ${group.name}`} mode={mode} />
             </details>
           ))}
           {grouped.ungrouped.length > 0 && (
@@ -223,7 +230,7 @@ function FunctionsTableView({ summaries, onSelect, sourceKey }: FunctionsTablePr
                 <span className="font-bold">Ungrouped functions</span>
                 <span className="text-[#00ff9d]/60"> · {functionCount(grouped.ungrouped.length)}</span>
               </summary>
-              <SummaryTable summaries={grouped.ungrouped} onSelect={onSelect} caption="Functions without a group" />
+              <SummaryTable summaries={grouped.ungrouped} onSelect={onSelect} caption="Functions without a group" mode={mode} />
             </details>
           )}
           {grouped.groups.length === 0 && grouped.ungrouped.length === 0 && (
@@ -239,10 +246,11 @@ interface FunctionHistoryTableProps {
   name: string;
   rows: FunctionRow[];
   onBack: () => void;
+  mode: ChangeMode;
 }
 
 // Every snapshot's measurement of one function, newest first, so a jump can be traced to its commit.
-function FunctionHistoryTableView({ name, rows, onBack }: FunctionHistoryTableProps) {
+function FunctionHistoryTableView({ name, rows, onBack, mode }: FunctionHistoryTableProps) {
   const newestFirst = [...rows].reverse();
   return (
     <section className="p-6 bg-black/40 border-t border-[#00ff9d]/20" aria-label={`History of ${name}`}>
@@ -252,7 +260,7 @@ function FunctionHistoryTableView({ name, rows, onBack }: FunctionHistoryTablePr
             <History className="w-4 h-4" /> History: <span className="normal-case">{name}</span>
           </h3>
           <p className="text-[10px] text-[#00ff9d]/50 uppercase">
-            Newest first. Changes are against the previous snapshot that contained this function.
+            Newest first. Changes are against the snapshot chosen above; a rise from 0 has no percentage and is shown as a number.
           </p>
         </div>
         <button type="button" onClick={onBack} className="glass-button px-4 py-2 flex items-center gap-2 text-xs whitespace-nowrap">
@@ -276,7 +284,7 @@ function FunctionHistoryTableView({ name, rows, onBack }: FunctionHistoryTablePr
                 <td className={`${td} text-[#00ff9d]/70`}>{row.generatedAt ? new Date(row.generatedAt).toLocaleString() : 'not recorded'}</td>
                 {row.present ? (
                   <>
-                    {COLUMNS.map(c => <MetricCell key={c.key} row={row} metric={c.key} />)}
+                    {COLUMNS.map(c => <MetricCell key={c.key} row={row} metric={c.key} mode={mode} />)}
                     <td className={`${td} text-right text-[#00ff9d]/70`}>{formatCap(row.pctOfNetworkCap)}</td>
                   </>
                 ) : (

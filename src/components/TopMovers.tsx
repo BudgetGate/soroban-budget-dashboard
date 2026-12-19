@@ -2,6 +2,7 @@ import { memo, useMemo, useState } from 'react';
 import { ArrowDownRight, ArrowUpRight, Activity } from 'lucide-react';
 import { METRIC_KEYS, topMovers } from '../metrics';
 import type { FunctionMover, MetricKey, MoverPeriod } from '../metrics';
+import { formatDelta, formatPercent } from '../changeFormat';
 import type { Snapshot } from '../api';
 
 const METRIC_LABELS: Record<MetricKey, string> = {
@@ -18,17 +19,8 @@ const PERIOD_LABELS: { value: MoverPeriod; label: string }[] = [
   { value: 'all', label: 'Whole history' },
 ];
 
-const integer = new Intl.NumberFormat('en-US');
-
-function formatDelta(delta: number): string {
-  return `${delta > 0 ? '+' : ''}${integer.format(delta)}`;
-}
-
 function formatPct(pct: number | null): string {
-  if (pct === null) return 'n/a';
-  const rounded = Math.round(pct * 10) / 10;
-  if (rounded === 0) return '±0%';
-  return `${rounded > 0 ? '+' : ''}${rounded}%`;
+  return pct === null ? 'n/a' : formatPercent(pct);
 }
 
 function MoverList({

@@ -1,7 +1,7 @@
 import { useState, useMemo, useCallback } from 'react';
 import { Zap, Clock, FlaskConical } from 'lucide-react';
 import type { SnapshotHistory } from '../api';
-import { comparisonRows, functionHistory, functionKey, functionSummaries, hasCpuRegression, MAX_COMPARED, METRIC_KEYS, toChartPoints, toRelativePoints } from '../metrics';
+import { comparisonRows, cpuRegressions, functionHistory, functionKey, functionSummaries, hasCpuRegression, MAX_COMPARED, METRIC_KEYS, toChartPoints, toRelativePoints } from '../metrics';
 import type { MetricKey } from '../metrics';
 import Header from '../components/Header';
 import ErrorBoundary from '../components/ErrorBoundary';
@@ -21,6 +21,10 @@ import SingleSnapshotGuide from '../components/SingleSnapshotGuide';
 import { capRuleApplies, findTrends } from '../trends';
 import { clearRecentSources, forgetRecentSource, loadRecentSources, rememberRecentSource } from '../recentSources';
 import { useHistory } from '../useHistory';
+import ChangeControls from '../components/ChangeControls';
+import { formatChange, loadChangeMode, saveChangeMode } from '../changeFormat';
+import type { ChangeMode } from '../changeFormat';
+import type { ChangeBase } from '../metrics';
 import type { FetchInfo, HistoryState } from '../useHistory';
 import type { MetricSeries } from '../components/MetricChart';
 
@@ -105,15 +109,29 @@ function HistoryView({ history, fetchInfo, isSample, selection, onSelectionChang
   const relativeData = useMemo(() => (relative ? toRelativePoints(chartData, METRIC_KEYS) : null), [relative, chartData]);
   const shownData = relativeData ? relativeData.points : chartData;
   const bases = relativeData?.bases;
-  const summaries = useMemo(() => functionSummaries(snapshots), [snapshots]);
+  // How the tables write a change (kept in this browser), and what they measure it against.
+  const [changeMode, setChangeModeState] = useState<ChangeMode>(() => loadChangeMode());
+  const setChangeMode = (mode: ChangeMode) => {
+    setChangeModeState(mode);
+    saveChangeMode(mode);
+  };
+  const [changeBase, setChangeBase] = useState<ChangeBase>({ kind: 'previous' });
+  const noteCommits = useMemo(() => snapshots.map(s => s.commit_sha.substring(0, 7)).reverse(), [snapshots]);
+  const summaries = useMemo(() => functionSummaries(snapshots, changeBase), [snapshots, changeBase]);
   // One history table per selected function: the charts' numbers as text.
   const selectedHistories = useMemo(
-    () => selection.map(name => ({ name, rows: functionHistory(snapshots, name) })),
-    [snapshots, selection]
+    () => selection.map(name => ({ name, rows: functionHistory(snapshots, name, changeBase) })),
+    [snapshots, selection, changeBase]
   );
   const trends = useMemo(() => findTrends(snapshots), [snapshots]);
   const capRuleUsable = useMemo(() => capRuleApplies(snapshots), [snapshots]);
   const hasRegression = useMemo(() => hasCpuRegression(snapshots), [snapshots]);
+  const regressionDetail = useMemo(() => {
+    const worst = cpuRegressions(snapshots)[0];
+    if (!worst) return undefined;
+    const text = formatChange('cpu_instructions', { delta: worst.after - worst.before, pct: worst.pct, base: worst.before }, 'both');
+    return `${worst.name}: CPU ${text}`;
+  }, [snapshots]);
 
   const onSelect = useCallback((name: string) => onSelectionChange(name === 'all' ? [] : [name]), [onSelectionChange]);
   const showAllFunctions = useCallback(() => onSelectionChange([]), [onSelectionChange]);
@@ -152,6 +170,7 @@ function HistoryView({ history, fetchInfo, isSample, selection, onSelectionChang
         hasRegression={hasRegression}
         hasComparison={snapshots.length >= 2}
         functionCount={allFunctions.length}
+        regressionDetail={regressionDetail}
       />
 
       <TrendAlerts trends={trends} capRuleApplies={capRuleUsable} snapshotCount={snapshots.length} onSelect={onSelect} />
@@ -292,16 +311,17 @@ function HistoryView({ history, fetchInfo, isSample, selection, onSelectionChang
             </ErrorBoundary>
           </>
         )}
+        <ChangeControls mode={changeMode} onModeChange={setChangeMode} base={changeBase} onBaseChange={setChangeBase} commits={noteCommits} />
         <ErrorBoundary
           level="section"
           sectionName={selectedFunction === 'all' ? 'Functions table' : 'Function history tables'}
           resetKey={tableResetKey}
         >
           {selectedFunction === 'all' ? (
-            <FunctionsTable summaries={summaries} onSelect={onSelect} sourceKey={sourceKey} />
+            <FunctionsTable summaries={summaries} onSelect={onSelect} sourceKey={sourceKey} mode={changeMode} />
           ) : (
             selectedHistories.map(h => (
-              <FunctionHistoryTable key={h.name} name={h.name} rows={h.rows} onBack={showAllFunctions} />
+              <FunctionHistoryTable key={h.name} name={h.name} rows={h.rows} onBack={showAllFunctions} mode={changeMode} />
             ))
           )}
         </ErrorBoundary>

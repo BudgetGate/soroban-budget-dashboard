@@ -1,5 +1,6 @@
 import { memo } from 'react';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, ReferenceLine } from 'recharts';
+import { formatPercent } from '../changeFormat';
 import type { RelativeBase, SeriesRow } from '../metrics';
 
 export interface MetricSeries {
@@ -22,10 +23,10 @@ interface MetricChartProps {
 }
 
 const compact = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 });
-const signed = new Intl.NumberFormat('en', { signDisplay: 'exceptZero', maximumFractionDigits: 1 });
 
+// The same wording and rounding as the tables; an exact zero is a plain 0%.
 function percent(value: number): string {
-  return `${signed.format(value)}%`;
+  return value === 0 ? '0%' : formatPercent(value);
 }
 
 // A short description of each series for screen readers, since the chart itself is an image.
