@@ -18,6 +18,9 @@ import TrendAlerts from '../components/TrendAlerts';
 import TopMovers from '../components/TopMovers';
 import FunctionChanges from '../components/FunctionChanges';
 import SingleSnapshotGuide from '../components/SingleSnapshotGuide';
+import ShortcutsHelp from '../components/ShortcutsHelp';
+import { loadShortcutsEnabled, saveShortcutsEnabled, stepFunction, useShortcuts } from '../shortcuts';
+import type { ShortcutAction } from '../shortcuts';
 import { capRuleApplies, findTrends } from '../trends';
 import { clearRecentSources, forgetRecentSource, loadRecentSources, rememberRecentSource } from '../recentSources';
 import { useHistory } from '../useHistory';
@@ -331,6 +334,34 @@ function Dashboard() {
     setRecentSources(current => rememberRecentSource(source, current));
   }
   const removeRecent = useCallback((url: string) => setRecentSources(current => forgetRecentSource(url, current)), []);
+
+  // Keyboard shortcuts (#171), on unless turned off in the help window.
+  const [shortcutsEnabled, setShortcutsEnabled] = useState(loadShortcutsEnabled);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const changeShortcutsEnabled = useCallback((enabled: boolean) => {
+    setShortcutsEnabled(enabled);
+    saveShortcutsEnabled(enabled);
+  }, []);
+  // The functions in the order the Functions table lists them.
+  const functionNames = useMemo(
+    () => (state.status === 'ready' ? functionSummaries(state.history.snapshots).map(s => s.name) : []),
+    [state]
+  );
+  const onShortcut = useCallback((action: ShortcutAction) => {
+    switch (action) {
+      case 'source': document.getElementById('data-source-url')?.focus(); break;
+      case 'search': document.getElementById('function-picker')?.focus(); break;
+      case 'next':
+      case 'previous': {
+        const next = stepFunction(functionNames, selection, action === 'next' ? 1 : -1);
+        if (next !== null) setSelection([next]);
+        break;
+      }
+      case 'all': setSelection([]); break;
+      case 'help': setHelpOpen(true); break;
+    }
+  }, [functionNames, selection]);
+  useShortcuts(shortcutsEnabled && !helpOpen, onShortcut);
   const clearRecent = useCallback(() => setRecentSources(clearRecentSources()), []);
 
   const content = (current: HistoryState) => {
@@ -358,7 +389,8 @@ function Dashboard() {
 
   return (
     <div className="min-h-screen p-4 md:p-8 relative z-10 selection:bg-[#00ff9d] selection:text-black">
-      <Header onApplySource={applySource} recentSources={recentSources} onRemoveRecent={removeRecent} onClearRecent={clearRecent} />
+      <Header onApplySource={applySource} recentSources={recentSources} onRemoveRecent={removeRecent} onClearRecent={clearRecent} onShowShortcuts={() => setHelpOpen(true)} />
+      {helpOpen && <ShortcutsHelp enabled={shortcutsEnabled} onEnabledChange={changeShortcutsEnabled} onClose={() => setHelpOpen(false)} />}
 
       <main className="max-w-7xl mx-auto space-y-8 relative z-10 font-mono">
         {content(state)}

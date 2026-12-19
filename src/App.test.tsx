@@ -157,6 +157,93 @@ describe('Dashboard App UI Component', () => {
     expect(screen.queryByText('Not enough snapshots')).not.toBeInTheDocument();
   });
 
+  describe('keyboard shortcuts', () => {
+    const history = () => ({
+      snapshots: [snapshot('aaaaaaa', [fn('mint', 100), fn('burn', 50)]), snapshot('bbbbbbb', [fn('mint', 100), fn('burn', 50)])],
+    });
+    const key = (k: string, target: Element = document.body) => fireEvent.keyDown(target, { key: k });
+    const picked = () => (screen.getByRole('combobox', { name: 'Function:' }) as HTMLInputElement).placeholder;
+
+    it('moves between functions and back to all', async () => {
+      fetchHistory.mockResolvedValue(history());
+      render(<App />);
+      await screen.findByText('SYS.REGRESSION_STATE');
+      const first = picked();
+
+      key('j');
+      await waitFor(() => expect(picked()).toBe('mint'));
+      key('j');
+      await waitFor(() => expect(picked()).toBe('burn'));
+      key('k');
+      await waitFor(() => expect(picked()).toBe('mint'));
+      key('a');
+      await waitFor(() => expect(picked()).toBe(first));
+    });
+
+    it('focuses the source field and the function search', async () => {
+      fetchHistory.mockResolvedValue(history());
+      render(<App />);
+      await screen.findByText('SYS.REGRESSION_STATE');
+
+      key('u');
+      expect(screen.getByRole('combobox', { name: 'Data source URL' })).toHaveFocus();
+      // Typing in the field types; it is not a shortcut.
+      key('j', screen.getByRole('combobox', { name: 'Data source URL' }));
+      expect(screen.getByRole('combobox', { name: 'Data source URL' })).toHaveFocus();
+      key('/', document.body);
+      expect(screen.getByRole('combobox', { name: 'Function:' })).toHaveFocus();
+    });
+
+    it('opens the help window with ?, keeps focus inside, and returns it on Escape', async () => {
+      fetchHistory.mockResolvedValue(history());
+      render(<App />);
+      await screen.findByText('SYS.REGRESSION_STATE');
+      const opener = screen.getByRole('button', { name: /SHORTCUTS/ });
+      opener.focus();
+
+      key('?', opener);
+      const dialog = screen.getByRole('dialog', { name: 'Keyboard shortcuts' });
+      const close = within(dialog).getByRole('button', { name: 'Close' });
+      const toggle = within(dialog).getByRole('checkbox', { name: 'Use keyboard shortcuts' });
+      expect(close).toHaveFocus();
+      expect(dialog).toHaveTextContent('Next function');
+
+      fireEvent.keyDown(close, { key: 'Tab' });
+      expect(toggle).toHaveFocus();
+      fireEvent.keyDown(toggle, { key: 'Tab', shiftKey: true });
+      expect(close).toHaveFocus();
+      // Shortcuts do not act behind the open window.
+      key('j', close);
+      expect(picked()).not.toBe('mint');
+
+      fireEvent.keyDown(close, { key: 'Escape' });
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(opener).toHaveFocus();
+    });
+
+    it('can be turned off, which is remembered, and the button still opens the help', async () => {
+      fetchHistory.mockResolvedValue(history());
+      const { unmount } = render(<App />);
+      await screen.findByText('SYS.REGRESSION_STATE');
+      fireEvent.click(screen.getByRole('button', { name: /SHORTCUTS/ }));
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Use keyboard shortcuts' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+
+      key('j');
+      key('?');
+      expect(picked()).not.toBe('mint');
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+      unmount();
+      render(<App />);
+      await screen.findByText('SYS.REGRESSION_STATE');
+      key('j');
+      expect(picked()).not.toBe('mint');
+      fireEvent.click(screen.getByRole('button', { name: /SHORTCUTS/ }));
+      expect(screen.getByRole('checkbox', { name: 'Use keyboard shortcuts' })).not.toBeChecked();
+    });
+  });
+
   it('labels the built-in history as sample data, with no demo button or sync badge', async () => {
     fetchHistory.mockResolvedValue({ snapshots: [snapshot('abc1234', [fn('mint', 100)])] });
 
