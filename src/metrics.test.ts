@@ -501,3 +501,33 @@ describe('stackedSeries', () => {
     expect(stackedSeries([], 'cpu_instructions', false)).toEqual({ parts: [], rows: [], grouped: [] });
   });
 });
+
+describe('metricValue with functions left out of the total', () => {
+  const snap = (functions: SnapshotFunction[]): Snapshot => ({ schema_version: '1.0', network: 'testnet', generated_at: '', commit_sha: 'abc1234', functions });
+  const f = (name: string, cpu: number): SnapshotFunction => ({ name, fixture_id: name, cpu_instructions: cpu, memory_bytes: 0, read_bytes: 0, write_bytes: 0, pct_of_network_cap: 0 });
+
+  it('sums only the functions that are not left out', () => {
+    const s = snap([f('a', 10), f('b', 20), f('c', 30)]);
+    expect(metricValue(s, 'all', 'cpu_instructions')).toBe(60);
+    expect(metricValue(s, 'all', 'cpu_instructions', new Set(['b']))).toBe(40);
+    expect(metricValue(s, 'all', 'cpu_instructions', new Set())).toBe(60);
+  });
+
+  it('ignores names the snapshot does not have', () => {
+    expect(metricValue(snap([f('a', 10)]), 'all', 'cpu_instructions', new Set(['zzz']))).toBe(10);
+  });
+
+  it('is unknown, not 0, when every function in the snapshot is left out', () => {
+    expect(metricValue(snap([f('a', 10)]), 'all', 'cpu_instructions', new Set(['a']))).toBeNull();
+  });
+
+  it('does not change one function\'s own value', () => {
+    expect(metricValue(snap([f('a', 10), f('b', 20)]), 'a', 'cpu_instructions', new Set(['a']))).toBe(10);
+  });
+
+  it('still has no sum over a partial set of values', () => {
+    const s = snap([f('a', 10), { ...f('b', 20), cpu_instructions: undefined as unknown as number }]);
+    expect(metricValue(s, 'all', 'cpu_instructions')).toBeNull();
+    expect(metricValue(s, 'all', 'cpu_instructions', new Set(['b']))).toBe(10);
+  });
+});

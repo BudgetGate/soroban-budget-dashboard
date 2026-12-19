@@ -83,15 +83,25 @@ function HistoryView({ history, fetchInfo, isSample, selection, onSelectionChang
   // With all functions selected: the total as one line, or stacked by function.
   const [byFunction, setByFunction] = useState(false);
   const stacked = selectedFunction === 'all' && byFunction;
+  // Functions the reader left out of the total. Only the total chart uses this; cards, alerts and
+  // tables keep every function. Kept while the page is open; loading a source starts again.
+  const [leftOut, setLeftOut] = useState<string[]>([]);
 
   const allFunctions = useMemo(
     () => Array.from(new Set(snapshots.flatMap(s => s.functions.map(f => f.name)))),
     [snapshots]
   );
+  const excluded = useMemo(() => {
+    const names = new Set(leftOut.filter(name => allFunctions.includes(name)));
+    // One function always stays in the total.
+    return names.size >= allFunctions.length ? new Set<string>() : names;
+  }, [leftOut, allFunctions]);
   const chartData = useMemo(
-    () => (selectedFunction !== null ? toChartPoints(visibleSnapshots, selectedFunction) : []),
-    [visibleSnapshots, selectedFunction]
+    () => (selectedFunction !== null ? toChartPoints(visibleSnapshots, selectedFunction, selectedFunction === 'all' ? excluded : undefined) : []),
+    [visibleSnapshots, selectedFunction, excluded]
   );
+  const toggleIncluded = (name: string) =>
+    setLeftOut(current => (current.includes(name) ? current.filter(n => n !== name) : [...current, name]));
   const comparison = useMemo(() => {
     if (selectedFunction !== null) return [];
     const series = selection.map((name, i) => ({ key: functionKey(name), name, color: COMPARE_COLORS[i], dash: COMPARE_DASHES[i] }));
@@ -170,7 +180,7 @@ function HistoryView({ history, fetchInfo, isSample, selection, onSelectionChang
             </h2>
             <p className="text-[#00ff9d]/60 text-xs mt-2 uppercase">
               {selectedFunction === 'all'
-                ? '> Aggregate cost across all vectors'
+                ? `> Aggregate cost across all vectors${excluded.size > 0 && !stacked ? ` (${allFunctions.length - excluded.size} of ${allFunctions.length} functions included)` : ''}`
                 : selectedFunction === null
                   ? <>&gt; Comparing: <span className="normal-case">{selection.join(', ')}</span></>
                   : <>&gt; Vector footprint: <span className="normal-case">{selectedFunction}</span></>}
@@ -216,6 +226,35 @@ function HistoryView({ history, fetchInfo, isSample, selection, onSelectionChang
               </p>
             )}
           </div>
+        )}
+
+        {selectedFunction === 'all' && !byFunction && allFunctions.length > 1 && (
+          <details className="px-6 py-4 border-b border-[#00ff9d]/20 text-xs">
+            <summary className="cursor-pointer text-[#00ff9d] font-bold uppercase tracking-widest">
+              Functions in the total ({allFunctions.length - excluded.size} of {allFunctions.length})
+            </summary>
+            <p className="mt-2 text-[10px] text-[#00ff9d]/60 uppercase">
+              Untick a function to leave it out of the total in the charts. The cards, alerts and tables above and below use every function.
+            </p>
+            <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2" role="group" aria-label="Functions in the total">
+              {allFunctions.map(name => (
+                <label key={name} className="flex items-center gap-2 text-[#00ff9d]/80 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    className="accent-[#00ff9d]"
+                    aria-label={`Include ${name} in the total`}
+                    checked={!excluded.has(name)}
+                    disabled={!excluded.has(name) && allFunctions.length - excluded.size <= 1}
+                    onChange={() => toggleIncluded(name)}
+                  />
+                  {name}
+                </label>
+              ))}
+              {excluded.size > 0 && (
+                <button type="button" onClick={() => setLeftOut([])} className="glass-button px-3 py-1 text-xs uppercase">Include all</button>
+              )}
+            </div>
+          </details>
         )}
 
         {stacked ? (

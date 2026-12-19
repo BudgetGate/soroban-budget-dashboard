@@ -1,6 +1,7 @@
-import { memo } from 'react';
-import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, ReferenceLine } from 'recharts';
+import { memo, useState } from 'react';
+import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceLine } from 'recharts';
 import type { RelativeBase, SeriesRow } from '../metrics';
+import SeriesLegend from './SeriesLegend';
 
 export interface MetricSeries {
   key: string;
@@ -29,7 +30,8 @@ function percent(value: number): string {
 }
 
 // A short description of each series for screen readers, since the chart itself is an image.
-function textAlternative(data: SeriesRow[], s: MetricSeries, unit: string, bases?: Record<string, RelativeBase>): string {
+function textAlternative(data: SeriesRow[], s: MetricSeries, unit: string, bases?: Record<string, RelativeBase>, hidden = false): string {
+  if (hidden) return `${s.name}: hidden from the chart.`;
   const known = data.filter(point => typeof point[s.key] === 'number');
   const base = bases?.[s.key];
   if (base?.status === 'zero') return `${s.name}: every known value is 0, so no percent change can be shown.`;
@@ -44,6 +46,25 @@ function textAlternative(data: SeriesRow[], s: MetricSeries, unit: string, bases
 
 function MetricChart({ title, unit, data, series, bases, fitAxis }: MetricChartProps) {
   const relative = bases !== undefined;
+  // Lines the reader hid by choosing them in the legend, kept by series key, so the choice stays
+  // when another function is selected. If the keys no longer match any current series (another
+  // set of functions), every line is shown: the last visible line cannot be hidden.
+  const [hiddenKeys, setHiddenKeys] = useState<ReadonlySet<string>>(new Set());
+  const [refused, setRefused] = useState(false);
+  const keys = series.map(s => s.key);
+  const hidden = new Set(keys.filter(k => hiddenKeys.has(k)));
+  if (hidden.size >= keys.length) hidden.clear();
+  const toggle = (key: string) => {
+    const current = new Set(keys.filter(k => hiddenKeys.has(k)));
+    if (current.size >= keys.length) current.clear();
+    if (current.has(key)) current.delete(key);
+    else if (keys.length - current.size <= 1) { setRefused(true); return; }
+    else current.add(key);
+    setRefused(false);
+    setHiddenKeys(current);
+  };
+  const only = (key: string) => { setRefused(false); setHiddenKeys(new Set(keys.filter(k => k !== key))); };
+  const showAll = () => { setRefused(false); setHiddenKeys(new Set()); };
   const reported = relative
     ? series.some(s => bases[s.key]?.status !== 'unreported')
     : data.some(point => series.some(s => typeof point[s.key] === 'number'));
@@ -116,18 +137,13 @@ function MetricChart({ title, unit, data, series, bases, fitAxis }: MetricChartP
                     label={{ value: '0% no change', position: 'insideTopRight', fill: '#ffffff', fontSize: 10, fontFamily: 'monospace' }}
                   />
                 )}
-                {series.length > 1 && (
-                  <Legend
-                    wrapperStyle={{ paddingTop: '24px', fontFamily: 'monospace', fontSize: '12px' }}
-                    iconType="plainline"
-                  />
-                )}
                 {series.map(s => (
                   <Line
                     key={s.key}
                     type="step"
                     dataKey={s.key}
                     name={s.name}
+                    hide={hidden.has(s.key)}
                     stroke={s.color}
                     strokeWidth={2}
                     strokeDasharray={s.dash}
@@ -138,11 +154,14 @@ function MetricChart({ title, unit, data, series, bases, fitAxis }: MetricChartP
               </LineChart>
             </ResponsiveContainer>
           </div>
+          {series.length > 1 && (
+            <SeriesLegend title={title} series={series} hidden={hidden} onToggle={toggle} onOnly={only} onShowAll={showAll} refused={refused} />
+          )}
           {notes.map(note => (
             <p key={note} className="text-[10px] text-[#00ff9d]/70 uppercase mt-2">{note}</p>
           ))}
           <ul className="sr-only" aria-label={`${title} summary`}>
-            {series.map(s => <li key={s.key}>{textAlternative(data, s, unit, bases)}</li>)}
+            {series.map(s => <li key={s.key}>{textAlternative(data, s, unit, bases, hidden.has(s.key))}</li>)}
           </ul>
         </>
       ) : (
