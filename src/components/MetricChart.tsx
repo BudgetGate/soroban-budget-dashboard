@@ -58,10 +58,10 @@ function MetricChart({ title, unit, data, series, bases, fitAxis }: MetricChartP
     : [];
 
   return (
-    <section className="p-6 bg-black/40 border-t border-[#00ff9d]/20" aria-label={title}>
-      <h3 className="text-sm font-bold text-[#00ff9d] uppercase tracking-widest mb-4">
+    <section className="p-6 bg-surface/40 border-t border-accent/20" aria-label={title}>
+      <h3 className="text-sm font-bold text-accent uppercase tracking-widest mb-4">
         {title}{' '}
-        <span className="text-[#00ff9d]/60 font-normal">
+        <span className="text-dim font-normal">
           ({relative ? `% change since ${data[0]?.commit ?? 'the first snapshot'}` : unit})
         </span>
       </h3>
@@ -70,50 +70,50 @@ function MetricChart({ title, unit, data, series, bases, fitAxis }: MetricChartP
           <div className="h-[300px] w-full">
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={data} margin={{ top: 10, right: 30, left: 20, bottom: 10 }}>
-                <CartesianGrid strokeDasharray="2 2" stroke="rgba(0,255,157,0.1)" vertical={false} />
+                <CartesianGrid strokeDasharray="2 2" stroke="color-mix(in_srgb,var(--accent)_10%,transparent)" vertical={false} />
                 <XAxis
                   dataKey="commit"
-                  stroke="#00ff9d"
-                  tick={{ fill: '#00ff9d', fontSize: 10, fontFamily: 'monospace' }}
+                  stroke="var(--accent)"
+                  tick={{ fill: 'var(--accent)', fontSize: 10, fontFamily: 'monospace' }}
                   tickMargin={12}
-                  axisLine={{ stroke: '#00ff9d', strokeOpacity: 0.3 }}
+                  axisLine={{ stroke: 'var(--accent)', strokeOpacity: 0.3 }}
                   tickLine={false}
                 />
                 <YAxis
-                  stroke="#00ff9d"
-                  tick={{ fill: '#00ff9d', fontSize: 10, fontFamily: 'monospace' }}
+                  stroke="var(--accent)"
+                  tick={{ fill: 'var(--accent)', fontSize: 10, fontFamily: 'monospace' }}
                   tickFormatter={(value: number) => (relative ? percent(value) : compact.format(value))}
-                  axisLine={{ stroke: '#00ff9d', strokeOpacity: 0.3 }}
+                  axisLine={{ stroke: 'var(--accent)', strokeOpacity: 0.3 }}
                   tickLine={false}
                   tickMargin={12}
                   allowDecimals={relative}
                   domain={fitAxis || relative ? ['auto', 'auto'] : undefined}
-                  label={{ value: axisUnit, angle: -90, position: 'insideLeft', fill: '#00ff9d', fontSize: 10, fontFamily: 'monospace' }}
+                  label={{ value: axisUnit, angle: -90, position: 'insideLeft', fill: 'var(--accent)', fontSize: 10, fontFamily: 'monospace' }}
                 />
                 <Tooltip
                   contentStyle={{
-                    backgroundColor: 'rgba(3, 3, 3, 0.9)',
-                    border: '1px solid #00ff9d',
+                    backgroundColor: 'var(--tooltip-bg)',
+                    border: '1px solid var(--accent)',
                     borderRadius: '0px',
                     padding: '12px',
                     fontFamily: 'monospace'
                   }}
-                  itemStyle={{ color: '#ffffff', padding: '4px 0', fontSize: '12px' }}
-                  labelStyle={{ color: '#00ff9d', marginBottom: '8px', fontWeight: 'bold', fontSize: '12px' }}
+                  itemStyle={{ color: 'var(--ink)', padding: '4px 0', fontSize: '12px' }}
+                  labelStyle={{ color: 'var(--accent)', marginBottom: '8px', fontWeight: 'bold', fontSize: '12px' }}
                   formatter={(value) => {
                     const n = Number(value);
                     if (!relative) return `${n.toLocaleString()} ${unit}`;
                     return n === 0 ? '0% (no change)' : percent(n);
                   }}
-                  cursor={{ stroke: 'rgba(0,255,157,0.5)', strokeWidth: 1, strokeDasharray: '4 4' }}
+                  cursor={{ stroke: 'color-mix(in_srgb,var(--accent)_50%,transparent)', strokeWidth: 1, strokeDasharray: '4 4' }}
                 />
                 {relative && (
                   <ReferenceLine
                     y={0}
-                    stroke="#ffffff"
+                    stroke="var(--ink)"
                     strokeOpacity={0.6}
                     strokeDasharray="2 4"
-                    label={{ value: '0% no change', position: 'insideTopRight', fill: '#ffffff', fontSize: 10, fontFamily: 'monospace' }}
+                    label={{ value: '0% no change', position: 'insideTopRight', fill: 'var(--ink)', fontSize: 10, fontFamily: 'monospace' }}
                   />
                 )}
                 {series.length > 1 && (
@@ -139,14 +139,14 @@ function MetricChart({ title, unit, data, series, bases, fitAxis }: MetricChartP
             </ResponsiveContainer>
           </div>
           {notes.map(note => (
-            <p key={note} className="text-[10px] text-[#00ff9d]/70 uppercase mt-2">{note}</p>
+            <p key={note} className="text-[10px] text-soft uppercase mt-2">{note}</p>
           ))}
           <ul className="sr-only" aria-label={`${title} summary`}>
             {series.map(s => <li key={s.key}>{textAlternative(data, s, unit, bases)}</li>)}
           </ul>
         </>
       ) : (
-        <p className="text-xs text-[#00ff9d]/60 uppercase">Not reported in these snapshots.</p>
+        <p className="text-xs text-dim uppercase">Not reported in these snapshots.</p>
       )}
     </section>
   );

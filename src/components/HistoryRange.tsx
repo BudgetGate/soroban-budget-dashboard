@@ -20,9 +20,9 @@ function HistoryRange({ data, range, onChange }: HistoryRangeProps) {
   const count = range.endIndex - range.startIndex + 1;
 
   return (
-    <section className="p-6 border-b border-[#00ff9d]/20" aria-label="History range">
+    <section className="p-6 border-b border-accent/20" aria-label="History range">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3">
-        <p className="text-xs text-[#00ff9d] uppercase" role="status" aria-label="Visible range">
+        <p className="text-xs text-accent uppercase" role="status" aria-label="Visible range">
           {whole
             ? `Showing all ${data.length} snapshots.`
             : `Showing ${count} of ${data.length} snapshots, ${data[range.startIndex].commit} to ${data[range.endIndex].commit}.`}
@@ -43,8 +43,8 @@ function HistoryRange({ data, range, onChange }: HistoryRangeProps) {
             <Brush
               dataKey="commit"
               height={60}
-              stroke="#00ff9d"
-              fill="#030303"
+              stroke="var(--accent)"
+              fill="var(--surface)"
               travellerWidth={12}
               startIndex={range.startIndex}
               endIndex={range.endIndex}
@@ -53,13 +53,13 @@ function HistoryRange({ data, range, onChange }: HistoryRangeProps) {
               }}
             >
               <LineChart data={data}>
-                <Line type="step" dataKey="cpu_instructions" stroke="#00ff9d" strokeOpacity={0.5} dot={false} isAnimationActive={false} />
+                <Line type="step" dataKey="cpu_instructions" stroke="var(--accent)" strokeOpacity={0.5} dot={false} isAnimationActive={false} />
               </LineChart>
             </Brush>
           </LineChart>
         </ResponsiveContainer>
       </div>
-      <p className="text-[10px] text-[#00ff9d]/60 uppercase mt-3">
+      <p className="text-[10px] text-dim uppercase mt-3">
         Drag the handles or the band, or focus a handle and use the arrow keys. Trend alerts, status cards and tables always use the whole history.
       </p>
     </section>

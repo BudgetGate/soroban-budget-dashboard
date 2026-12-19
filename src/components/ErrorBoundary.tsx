@@ -146,21 +146,21 @@ export default class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBo
         : 'An unexpected error occurred in this section. The rest of the dashboard is still available.';
 
     const containerClass = level === 'page'
-      ? 'min-h-screen flex items-center justify-center p-6 bg-[#030303] font-mono'
-      : 'p-6 border-t border-[#ff0080]/30 bg-[#ff0080]/5 font-mono';
+      ? 'min-h-screen flex items-center justify-center p-6 bg-surface font-mono'
+      : 'p-6 border-t border-alert/30 bg-alert/5 font-mono';
 
     const panelClass = level === 'page'
-      ? 'max-w-xl w-full bg-[#ff0080]/10 border border-[#ff0080] p-8 text-[#ff0080] backdrop-blur-xl shadow-[0_0_30px_rgba(255,0,128,0.2)] outline-none'
-      : 'bg-[#ff0080]/10 border border-[#ff0080]/60 p-6 text-[#ff0080] outline-none';
+      ? 'max-w-xl w-full bg-alert/10 border border-alert p-8 text-alert backdrop-blur-xl shadow-[0_0_30px_color-mix(in_srgb,var(--alert)_20%,transparent)] outline-none'
+      : 'bg-alert/10 border border-alert/60 p-6 text-alert outline-none';
 
     return (
       <div className={containerClass}>
         <div ref={this.alertRef} role="alert" tabIndex={-1} className={panelClass}>
           <div className="flex items-start gap-3 mb-3">
-            <AlertTriangle className="w-6 h-6 text-[#ff0080] shrink-0 mt-0.5" />
+            <AlertTriangle className="w-6 h-6 text-alert shrink-0 mt-0.5" />
             <div>
               <h2 className="text-base font-bold tracking-wider uppercase">{heading}</h2>
-              <p className="text-sm text-[#ff0080]/85 mt-1">{description}</p>
+              <p className="text-sm text-alert-soft mt-1">{description}</p>
             </div>
           </div>
 
@@ -169,7 +169,7 @@ export default class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBo
               <button
                 type="button"
                 onClick={this.handleReload}
-                className="inline-flex items-center gap-2 px-3 py-1.5 text-xs font-bold uppercase tracking-wider bg-[#ff0080] text-black hover:bg-[#ff0080]/90 cursor-pointer"
+                className="inline-flex items-center gap-2 px-3 py-1.5 text-xs font-bold uppercase tracking-wider bg-alert text-on-alert hover:bg-alert/90 cursor-pointer"
               >
                 <RefreshCw className="w-3.5 h-3.5" />
                 Reload page
@@ -179,7 +179,7 @@ export default class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBo
             <button
               type="button"
               onClick={() => void this.handleCopy(details)}
-              className="inline-flex items-center gap-2 px-3 py-1.5 text-xs font-bold uppercase tracking-wider border border-[#ff0080] text-[#ff0080] hover:bg-[#ff0080]/15 cursor-pointer"
+              className="inline-flex items-center gap-2 px-3 py-1.5 text-xs font-bold uppercase tracking-wider border border-alert text-alert hover:bg-alert/15 cursor-pointer"
             >
               <Copy className="w-3.5 h-3.5" />
               {copied ? 'Details copied' : 'Copy details'}
@@ -189,16 +189,16 @@ export default class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBo
               href={REPORT_ISSUE_URL}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold uppercase tracking-wider border border-[#ff0080]/60 text-[#ff0080] hover:bg-[#ff0080]/15"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold uppercase tracking-wider border border-alert/60 text-alert hover:bg-alert/15"
             >
               Report problem
               <ExternalLink className="w-3.5 h-3.5" />
             </a>
           </div>
 
-          <details className="mt-4 text-xs text-[#ff0080]/80">
+          <details className="mt-4 text-xs text-alert-soft">
             <summary className="cursor-pointer uppercase tracking-wider font-bold">Technical details</summary>
-            <pre className="mt-2 p-3 bg-black/60 border border-[#ff0080]/30 overflow-x-auto whitespace-pre-wrap break-words text-[11px]">
+            <pre className="mt-2 p-3 bg-surface/60 border border-alert/30 overflow-x-auto whitespace-pre-wrap break-words text-[11px]">
               {details}
             </pre>
           </details>

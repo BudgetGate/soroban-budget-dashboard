@@ -21,18 +21,19 @@ import SingleSnapshotGuide from '../components/SingleSnapshotGuide';
 import { capRuleApplies, findTrends } from '../trends';
 import { clearRecentSources, forgetRecentSource, loadRecentSources, rememberRecentSource } from '../recentSources';
 import { useHistory } from '../useHistory';
+import { useTheme } from '../useTheme';
 import type { FetchInfo, HistoryState } from '../useHistory';
 import type { MetricSeries } from '../components/MetricChart';
 
 // Defined once so the charts' props stay identical between renders (see MetricChart).
-const CPU_SERIES: MetricSeries[] = [{ key: 'cpu_instructions', name: 'CPU_INSTRUCTIONS', color: '#00ff9d' }];
+const CPU_SERIES: MetricSeries[] = [{ key: 'cpu_instructions', name: 'CPU_INSTRUCTIONS', color: 'var(--accent)' }];
 const BYTES_SERIES: MetricSeries[] = [
-  { key: 'read_bytes', name: 'READ_BYTES', color: '#00ff9d' },
-  { key: 'write_bytes', name: 'WRITE_BYTES', color: '#ff0080', dash: '6 4' },
+  { key: 'read_bytes', name: 'READ_BYTES', color: 'var(--accent)' },
+  { key: 'write_bytes', name: 'WRITE_BYTES', color: 'var(--alert)', dash: '6 4' },
 ];
 const ENTRIES_SERIES: MetricSeries[] = [
-  { key: 'read_entries', name: 'ALL_ENTRIES', color: '#00ff9d' },
-  { key: 'write_entries', name: 'READ_WRITE_ENTRIES', color: '#ff0080', dash: '6 4' },
+  { key: 'read_entries', name: 'ALL_ENTRIES', color: 'var(--accent)' },
+  { key: 'write_entries', name: 'READ_WRITE_ENTRIES', color: 'var(--alert)', dash: '6 4' },
 ];
 
 // Comparing functions, or splitting the total by function, gives each metric its own chart.
@@ -44,7 +45,7 @@ const COMPARE_METRICS: { key: MetricKey; title: string; unit: string }[] = [
   { key: 'write_entries', title: 'Read-write footprint entries', unit: 'entries' },
 ];
 // One color and one dash pattern per compared function (MAX_COMPARED of each), so lines differ without color.
-const COMPARE_COLORS = ['#00ff9d', '#ff0080', '#00b3ff', '#ffd400', '#b266ff'];
+const COMPARE_COLORS = ['var(--accent)', 'var(--alert)', 'var(--s3)', 'var(--s4)', 'var(--s5)'];
 const COMPARE_DASHES = [undefined, '8 4', '2 3', '12 3 2 3', '1 6'];
 
 interface HistoryViewProps {
@@ -124,11 +125,11 @@ function HistoryView({ history, fetchInfo, isSample, selection, onSelectionChang
   return (
     <div className="animate-in fade-in slide-in-from-bottom-4 duration-700 ease-out fill-mode-both">
       {isSample && (
-        <div role="note" aria-label="Sample data" className="glass-panel p-6 mb-8 border border-[#ff0080] bg-[#ff0080]/5 flex items-start gap-4">
-          <FlaskConical className="w-6 h-6 text-[#ff0080] shrink-0" />
+        <div role="note" aria-label="Sample data" className="glass-panel p-6 mb-8 border border-alert bg-alert/5 flex items-start gap-4">
+          <FlaskConical className="w-6 h-6 text-alert shrink-0" />
           <div>
-            <h2 className="text-sm font-bold text-[#ff0080] tracking-widest uppercase mb-1">Sample data</h2>
-            <p className="text-xs text-[#00ff9d]/80 leading-relaxed">
+            <h2 className="text-sm font-bold text-alert tracking-widest uppercase mb-1">Sample data</h2>
+            <p className="text-xs text-soft leading-relaxed">
               These numbers are built-in examples, not measurements of any contract. Enter a data source URL above to load real snapshots.
             </p>
           </div>
@@ -138,7 +139,7 @@ function HistoryView({ history, fetchInfo, isSample, selection, onSelectionChang
       {snapshots.length === 1 && <SingleSnapshotGuide snapshot={snapshots[0]} />}
 
       {fetchInfo && (
-        <p role="status" aria-label="Fetch time" className="text-[10px] text-[#00ff9d]/60 uppercase mb-4 flex items-center gap-2">
+        <p role="status" aria-label="Fetch time" className="text-[10px] text-dim uppercase mb-4 flex items-center gap-2">
           <Clock className="w-3 h-3 shrink-0" />
           Fetched from GitHub at {fetchInfo.fetchedAt.toLocaleTimeString()}.
           {fetchInfo.freshUntil > fetchInfo.fetchedAt && ` Refreshing before ${fetchInfo.freshUntil.toLocaleTimeString()} reuses this copy, which GitHub marks as fresh until then.`}
@@ -162,13 +163,13 @@ function HistoryView({ history, fetchInfo, isSample, selection, onSelectionChang
 
       {/* Charts Section */}
       <div className="glass-panel overflow-hidden">
-        <div className="p-6 border-b border-[#00ff9d]/20 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-[#00ff9d]/5">
+        <div className="p-6 border-b border-accent/20 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-accent/5">
           <div>
-            <h2 className="text-lg font-bold text-[#00ff9d] flex items-center gap-2 uppercase tracking-widest">
+            <h2 className="text-lg font-bold text-accent flex items-center gap-2 uppercase tracking-widest">
               <Zap className="w-5 h-5" />
               RESOURCE_TELEMETRY
             </h2>
-            <p className="text-[#00ff9d]/60 text-xs mt-2 uppercase">
+            <p className="text-dim text-xs mt-2 uppercase">
               {selectedFunction === 'all'
                 ? '> Aggregate cost across all vectors'
                 : selectedFunction === null
@@ -187,14 +188,14 @@ function HistoryView({ history, fetchInfo, isSample, selection, onSelectionChang
         </div>
 
         {allFunctions.length > 1 && (
-          <fieldset className="px-6 py-4 border-b border-[#00ff9d]/20 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
+          <fieldset className="px-6 py-4 border-b border-accent/20 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
             <legend className="sr-only">Compare functions</legend>
-            <span aria-hidden="true" className="text-[#00ff9d] font-bold uppercase tracking-widest">COMPARE (UP TO {MAX_COMPARED}):</span>
+            <span aria-hidden="true" className="text-accent font-bold uppercase tracking-widest">COMPARE (UP TO {MAX_COMPARED}):</span>
             {allFunctions.map(name => (
-              <label key={name} className="flex items-center gap-2 text-[#00ff9d]/80 cursor-pointer">
+              <label key={name} className="flex items-center gap-2 text-soft cursor-pointer">
                 <input
                   type="checkbox"
-                  className="accent-[#00ff9d]"
+                  className="accent-accent"
                   checked={selection.includes(name)}
                   disabled={!selection.includes(name) && selection.length >= MAX_COMPARED}
                   onChange={() => toggleCompared(name)}
@@ -206,12 +207,12 @@ function HistoryView({ history, fetchInfo, isSample, selection, onSelectionChang
         )}
 
         {selectedFunction === 'all' && (
-          <div className="px-6 py-4 border-b border-[#00ff9d]/20 flex flex-wrap items-center gap-3 text-xs">
-            <span className="text-[#00ff9d] font-bold uppercase tracking-widest">VIEW:</span>
-            <button type="button" aria-pressed={!byFunction} onClick={() => setByFunction(false)} className={`glass-button px-3 py-1 ${byFunction ? 'opacity-60' : ''}`}>Total</button>
-            <button type="button" aria-pressed={byFunction} onClick={() => setByFunction(true)} className={`glass-button px-3 py-1 ${byFunction ? '' : 'opacity-60'}`}>By function</button>
+          <div className="px-6 py-4 border-b border-accent/20 flex flex-wrap items-center gap-3 text-xs">
+            <span className="text-accent font-bold uppercase tracking-widest">VIEW:</span>
+            <button type="button" aria-pressed={!byFunction} onClick={() => setByFunction(false)} className={`glass-button px-3 py-1 ${byFunction ? 'opacity-(--quiet)' : ''}`}>Total</button>
+            <button type="button" aria-pressed={byFunction} onClick={() => setByFunction(true)} className={`glass-button px-3 py-1 ${byFunction ? '' : 'opacity-(--quiet)'}`}>By function</button>
             {byFunction && (
-              <p role="note" aria-label="Stacked total" className="w-full text-[10px] text-[#00ff9d]/60 uppercase">
+              <p role="note" aria-label="Stacked total" className="w-full text-[10px] text-dim uppercase">
                 Each bar adds up separate calls, one per function. It is not the cost of one transaction. A commit with any unknown value has no bar.
               </p>
             )}
@@ -219,25 +220,25 @@ function HistoryView({ history, fetchInfo, isSample, selection, onSelectionChang
         )}
 
         {stacked ? (
-          <p className="px-6 pt-6 text-[10px] text-[#00ff9d]/60 uppercase">The by-function view shows absolute values only.</p>
+          <p className="px-6 pt-6 text-[10px] text-dim uppercase">The by-function view shows absolute values only.</p>
         ) : (
           <>
             <div className="px-6 pt-6 flex items-center gap-3" role="group" aria-label="Chart values">
-              <span className="text-xs text-[#00ff9d] font-bold uppercase tracking-widest">VALUES:</span>
+              <span className="text-xs text-accent font-bold uppercase tracking-widest">VALUES:</span>
               {[{ value: false, label: 'Absolute' }, { value: true, label: '% change' }].map(option => (
                 <button
                   key={option.label}
                   type="button"
                   aria-pressed={relative === option.value}
                   onClick={() => onRelativeChange(option.value)}
-                  className={`glass-button px-3 py-2 text-xs uppercase ${relative === option.value ? 'bg-[#00ff9d]/20 underline' : 'opacity-70'}`}
+                  className={`glass-button px-3 py-2 text-xs uppercase ${relative === option.value ? 'bg-accent/20 underline' : 'opacity-(--quiet)'}`}
                 >
                   {option.label}
                 </button>
               ))}
             </div>
             {relative && (
-              <p className="px-6 pt-2 text-[10px] text-[#00ff9d]/60 uppercase">
+              <p className="px-6 pt-2 text-[10px] text-dim uppercase">
                 Percent change since the first visible snapshot. A series that is unknown or 0 there starts from its first known non-zero value.
               </p>
             )}
@@ -318,6 +319,7 @@ function Dashboard() {
   const [range, setRange] = useState<IndexRange | null>(null);
   // Kept across functions and sources.
   const [relative, setRelative] = useState(false);
+  const [themeChoice, setThemeChoice] = useTheme();
 
   // Loading a source, or the same one again, shows the whole history.
   const applySource = useCallback((next: string) => { setRange(null); load(next); }, [load]);
@@ -357,8 +359,8 @@ function Dashboard() {
   };
 
   return (
-    <div className="min-h-screen p-4 md:p-8 relative z-10 selection:bg-[#00ff9d] selection:text-black">
-      <Header onApplySource={applySource} recentSources={recentSources} onRemoveRecent={removeRecent} onClearRecent={clearRecent} />
+    <div className="min-h-screen p-4 md:p-8 relative z-10 selection:bg-accent selection:text-on-accent">
+      <Header onApplySource={applySource} recentSources={recentSources} onRemoveRecent={removeRecent} onClearRecent={clearRecent} themeChoice={themeChoice} onThemeChange={setThemeChoice} />
 
       <main className="max-w-7xl mx-auto space-y-8 relative z-10 font-mono">
         {content(state)}
