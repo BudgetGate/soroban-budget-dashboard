@@ -8,6 +8,8 @@ export interface MetricSeries {
   color: string;
   // A dash pattern (SVG stroke-dasharray) tells the series apart without relying on color.
   dash?: string;
+  // A dot shape tells the series apart without relying on color.
+  dotShape?: 'circle' | 'square' | 'diamond' | 'triangle';
 }
 
 interface MetricChartProps {
@@ -28,18 +30,49 @@ function percent(value: number): string {
   return `${signed.format(value)}%`;
 }
 
+function gapCount(data: SeriesRow[], key: string): number {
+  let gaps = 0;
+  for (const point of data) {
+    if (typeof point[key] !== 'number') gaps += 1;
+  }
+  return gaps;
+}
+
 // A short description of each series for screen readers, since the chart itself is an image.
 function textAlternative(data: SeriesRow[], s: MetricSeries, unit: string, bases?: Record<string, RelativeBase>): string {
   const known = data.filter(point => typeof point[s.key] === 'number');
+  const gaps = gapCount(data, s.key);
   const base = bases?.[s.key];
-  if (base?.status === 'zero') return `${s.name}: every known value is 0, so no percent change can be shown.`;
+  if (base?.status === 'zero') {
+    const gapText = gaps > 0 ? ` ${gaps} of ${data.length} snapshots not measured.` : '';
+    return `${s.name}: every known value is 0, so no percent change can be shown.${gapText}`;
+  }
   if (known.length === 0) return `${s.name}: not reported.`;
   const first = known[0];
   const last = known[known.length - 1];
+  const gapText = gaps > 0 ? ` ${gaps} of ${data.length} snapshots not measured;` : '';
   if (base?.status === 'ok') {
-    return `${s.name}: ${percent(last[s.key] as number)} at ${last.commit} since ${base.commit}.`;
+    return `${s.name}: ${data.length} snapshots,${gapText} latest ${percent(last[s.key] as number)} at ${last.commit} since ${base.commit}.`;
   }
-  return `${s.name}: ${(first[s.key] as number).toLocaleString()} ${unit} at ${first.commit}, ${(last[s.key] as number).toLocaleString()} ${unit} at ${last.commit}.`;
+  return `${s.name}: ${data.length} snapshots,${gapText} first ${(first[s.key] as number).toLocaleString()} ${unit} at ${first.commit}, latest ${(last[s.key] as number).toLocaleString()} ${unit} at ${last.commit}.`;
+}
+
+interface DotProps {
+  cx?: number;
+  cy?: number;
+  stroke?: string;
+}
+
+function renderDot(shape: MetricSeries['dotShape'], hollow: boolean, props: DotProps) {
+  const cx = props.cx ?? 0;
+  const cy = props.cy ?? 0;
+  const color = props.stroke ?? 'currentColor';
+  const fill = hollow ? '#030303' : color;
+  const common = { fill, stroke: color, strokeWidth: 1.5 };
+  if (shape === 'square') return <rect x={cx - 3.5} y={cy - 3.5} width={7} height={7} {...common} />;
+  if (shape === 'diamond') return <polygon points={`${cx},${cy - 4.5} ${cx + 4.5},${cy} ${cx},${cy + 4.5} ${cx - 4.5},${cy}`} {...common} />;
+  if (shape === 'triangle') return <polygon points={`${cx},${cy - 4.5} ${cx + 4.5},${cy + 3.5} ${cx - 4.5},${cy + 3.5}`} {...common} />;
+  return <circle cx={cx} cy={cy} r={3.5} {...common} />;
 }
 
 function MetricChart({ title, unit, data, series, bases, fitAxis }: MetricChartProps) {
@@ -56,12 +89,17 @@ function MetricChart({ title, unit, data, series, bases, fitAxis }: MetricChartP
         return [];
       })
     : [];
+  const gapNotes = series.flatMap(s => {
+    const gaps = gapCount(data, s.key);
+    if (gaps === 0 || gaps === data.length) return [];
+    return [`${s.name}: ${gaps} of ${data.length} snapshots not measured.`];
+  });
 
   return (
-    <section className="p-6 bg-black/40 border-t border-[#00ff9d]/20" aria-label={title}>
-      <h3 className="text-sm font-bold text-[#00ff9d] uppercase tracking-widest mb-4">
+    <section className="p-6 bg-black/40 border-t border-[color:var(--border)]" aria-label={title}>
+      <h3 className="text-sm font-bold text-[color:var(--green)] uppercase tracking-widest mb-4">
         {title}{' '}
-        <span className="text-[#00ff9d]/60 font-normal">
+        <span className="text-[color:var(--muted)] font-normal">
           ({relative ? `% change since ${data[0]?.commit ?? 'the first snapshot'}` : unit})
         </span>
       </h3>
@@ -70,36 +108,36 @@ function MetricChart({ title, unit, data, series, bases, fitAxis }: MetricChartP
           <div className="h-[300px] w-full">
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={data} margin={{ top: 10, right: 30, left: 20, bottom: 10 }}>
-                <CartesianGrid strokeDasharray="2 2" stroke="rgba(0,255,157,0.1)" vertical={false} />
+                <CartesianGrid strokeDasharray="2 2" stroke="var(--grid)" vertical={false} />
                 <XAxis
                   dataKey="commit"
-                  stroke="#00ff9d"
-                  tick={{ fill: '#00ff9d', fontSize: 10, fontFamily: 'monospace' }}
+                  stroke="var(--green)"
+                  tick={{ fill: 'var(--green)', fontSize: 10, fontFamily: 'monospace' }}
                   tickMargin={12}
-                  axisLine={{ stroke: '#00ff9d', strokeOpacity: 0.3 }}
+                  axisLine={{ stroke: 'var(--green)', strokeOpacity: 0.4 }}
                   tickLine={false}
                 />
                 <YAxis
-                  stroke="#00ff9d"
-                  tick={{ fill: '#00ff9d', fontSize: 10, fontFamily: 'monospace' }}
+                  stroke="var(--green)"
+                  tick={{ fill: 'var(--green)', fontSize: 10, fontFamily: 'monospace' }}
                   tickFormatter={(value: number) => (relative ? percent(value) : compact.format(value))}
-                  axisLine={{ stroke: '#00ff9d', strokeOpacity: 0.3 }}
+                  axisLine={{ stroke: 'var(--green)', strokeOpacity: 0.4 }}
                   tickLine={false}
                   tickMargin={12}
                   allowDecimals={relative}
                   domain={fitAxis || relative ? ['auto', 'auto'] : undefined}
-                  label={{ value: axisUnit, angle: -90, position: 'insideLeft', fill: '#00ff9d', fontSize: 10, fontFamily: 'monospace' }}
+                  label={{ value: axisUnit, angle: -90, position: 'insideLeft', fill: 'var(--green)', fontSize: 10, fontFamily: 'monospace' }}
                 />
                 <Tooltip
                   contentStyle={{
-                    backgroundColor: 'rgba(3, 3, 3, 0.9)',
-                    border: '1px solid #00ff9d',
+                    backgroundColor: 'rgba(3, 3, 3, 0.95)',
+                    border: '1px solid var(--green)',
                     borderRadius: '0px',
                     padding: '12px',
                     fontFamily: 'monospace'
                   }}
                   itemStyle={{ color: '#ffffff', padding: '4px 0', fontSize: '12px' }}
-                  labelStyle={{ color: '#00ff9d', marginBottom: '8px', fontWeight: 'bold', fontSize: '12px' }}
+                  labelStyle={{ color: 'var(--green)', marginBottom: '8px', fontWeight: 'bold', fontSize: '12px' }}
                   formatter={(value) => {
                     const n = Number(value);
                     if (!relative) return `${n.toLocaleString()} ${unit}`;
@@ -111,7 +149,7 @@ function MetricChart({ title, unit, data, series, bases, fitAxis }: MetricChartP
                   <ReferenceLine
                     y={0}
                     stroke="#ffffff"
-                    strokeOpacity={0.6}
+                    strokeOpacity={0.7}
                     strokeDasharray="2 4"
                     label={{ value: '0% no change', position: 'insideTopRight', fill: '#ffffff', fontSize: 10, fontFamily: 'monospace' }}
                   />
@@ -122,31 +160,38 @@ function MetricChart({ title, unit, data, series, bases, fitAxis }: MetricChartP
                     iconType="plainline"
                   />
                 )}
-                {series.map(s => (
-                  <Line
-                    key={s.key}
-                    type="step"
-                    dataKey={s.key}
-                    name={s.name}
-                    stroke={s.color}
-                    strokeWidth={2}
-                    strokeDasharray={s.dash}
-                    dot={{ r: 4, strokeWidth: 0, fill: s.color }}
-                    activeDot={{ r: 5, strokeWidth: 0, fill: s.color }}
-                  />
-                ))}
+                {series.map((s, i) => {
+                  const dotShape = s.dotShape ?? (i === 0 ? 'circle' : 'square');
+                  return (
+                    <Line
+                      key={s.key}
+                      type="step"
+                      dataKey={s.key}
+                      name={s.name}
+                      stroke={s.color}
+                      strokeWidth={2}
+                      strokeDasharray={s.dash}
+                      dot={(props: DotProps) => renderDot(dotShape, i > 0, props)}
+                      activeDot={(props: DotProps) => renderDot(dotShape, false, props)}
+                      connectNulls={false}
+                    />
+                  );
+                })}
               </LineChart>
             </ResponsiveContainer>
           </div>
+          {gapNotes.map(note => (
+            <p key={note} role="note" className="text-[10px] text-[color:var(--muted)] uppercase mt-2">{note}</p>
+          ))}
           {notes.map(note => (
-            <p key={note} className="text-[10px] text-[#00ff9d]/70 uppercase mt-2">{note}</p>
+            <p key={note} className="text-[10px] text-[color:var(--muted)] uppercase mt-2">{note}</p>
           ))}
           <ul className="sr-only" aria-label={`${title} summary`}>
             {series.map(s => <li key={s.key}>{textAlternative(data, s, unit, bases)}</li>)}
           </ul>
         </>
       ) : (
-        <p className="text-xs text-[#00ff9d]/60 uppercase">Not reported in these snapshots.</p>
+        <p className="text-xs text-[color:var(--muted)] uppercase">Not reported in these snapshots.</p>
       )}
     </section>
   );

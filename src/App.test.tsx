@@ -183,6 +183,40 @@ describe('Dashboard App UI Component', () => {
     expect(screen.queryByRole('note', { name: 'Sample data' })).not.toBeInTheDocument();
   });
 
+  it('gives the data source field an accessible name and submits on Enter', async () => {
+    fetchHistory.mockResolvedValue({ snapshots: [snapshot('abc1234', [fn('mint', 100)])] });
+
+    render(<App />);
+    await screen.findByText('RESOURCE_TELEMETRY');
+
+    const input = screen.getByRole('combobox', { name: /datasource_url/i });
+    expect(input).toHaveValue('');
+    fireEvent.change(input, { target: { value: 'github://BudgetGate/budgetgate-action-test/budgetgate-history/history.json' } });
+    fireEvent.submit(input.closest('form') as HTMLFormElement);
+
+    await waitFor(() =>
+      expect(fetchHistory).toHaveBeenLastCalledWith('github://BudgetGate/budgetgate-action-test/budgetgate-history/history.json'),
+    );
+  });
+
+  it('submitting an empty data source shows the built-in sample data', async () => {
+    fetchHistory.mockResolvedValue({ snapshots: [snapshot('abc1234', [fn('mint', 100)])] });
+
+    render(<App />);
+    await screen.findByRole('note', { name: 'Sample data' });
+
+    const input = screen.getByRole('combobox', { name: /datasource_url/i });
+    fireEvent.change(input, { target: { value: 'https://example.test/history.json' } });
+    fireEvent.submit(input.closest('form') as HTMLFormElement);
+    await screen.findByText('RESOURCE_TELEMETRY');
+    expect(screen.queryByRole('note', { name: 'Sample data' })).not.toBeInTheDocument();
+
+    fireEvent.change(input, { target: { value: '' } });
+    fireEvent.submit(input.closest('form') as HTMLFormElement);
+    expect(await screen.findByRole('note', { name: 'Sample data' })).toBeInTheDocument();
+    expect(fetchHistory).toHaveBeenLastCalledWith('');
+  });
+
   // In a production build, re-rendering the charts on every keystroke crashed the page after
   // about 30 characters (React error #185). Typing must not re-render them at all.
   it('does not re-render the charts while a data source URL is typed', async () => {
@@ -213,6 +247,45 @@ describe('Dashboard App UI Component', () => {
     const entries = screen.getByRole('region', { name: 'Footprint entries' });
     expect(entries).toHaveTextContent('Not reported in these snapshots.');
     expect(screen.queryByText(/MEMORY_BYTES/)).not.toBeInTheDocument();
+  });
+
+  it('gives charts an accessible summary and counts unmeasured gaps without inventing zeros', async () => {
+    drawCharts.drawn = true;
+    try {
+      fetchHistory.mockResolvedValue({
+        snapshots: [
+          {
+            schema_version: '2.0',
+            network: 'testnet',
+            generated_at: '2026-08-01T12:00:00Z',
+            commit_sha: 'aaaaaaa',
+            functions: [{ name: 'mint', fixture_id: 'mint_fixture', cpu_instructions: 100, memory_bytes: null, read_bytes: 10, write_bytes: 20, read_entries: 1, write_entries: 1, pct_of_network_cap: 1 }],
+          },
+          {
+            schema_version: '2.0',
+            network: 'testnet',
+            generated_at: '2026-08-02T12:00:00Z',
+            commit_sha: 'bbbbbbb',
+            functions: [{ name: 'mint', fixture_id: 'mint_fixture', cpu_instructions: 120, memory_bytes: null, read_bytes: 12, write_bytes: 22, read_entries: null, write_entries: 2, pct_of_network_cap: 1 }],
+          },
+        ],
+      });
+
+      render(<App />);
+
+      const entries = await screen.findByRole('region', { name: 'Footprint entries' });
+      const summary = within(entries).getByRole('list', { name: 'Footprint entries summary' });
+      const items = within(summary).getAllByRole('listitem').map((item) => item.textContent ?? '');
+      expect(items.some((text) => text.includes('ALL_ENTRIES') && text.includes('1 of 2 snapshots not measured'))).toBe(true);
+      expect(items.some((text) => text.includes('not reported'))).toBe(false);
+      expect(items.join(' ')).not.toMatch(/\b0\b/);
+      expect(within(entries).getByRole('note')).toHaveTextContent('ALL_ENTRIES: 1 of 2 snapshots not measured.');
+      const gapItem = items.find((text) => text.includes('ALL_ENTRIES')) ?? '';
+      expect(gapItem).toContain('not measured');
+      expect(gapItem).not.toMatch(/\b0 (instructions|bytes|entries)\b/);
+    } finally {
+      drawCharts.drawn = false;
+    }
   });
 
   it.each([
@@ -820,7 +893,7 @@ describe('Dashboard App UI Component', () => {
       expect(await screen.findByRole('status', { name: 'Visible range' })).toHaveTextContent('Showing all 4 snapshots.');
       expect(screen.getByRole('button', { name: 'Show whole history' })).toBeDisabled();
       expect(screen.getByRole('region', { name: 'History range' })).toHaveTextContent('Trend alerts, status cards and tables always use the whole history.');
-      expect(cpuSummary()).toHaveTextContent('CPU_INSTRUCTIONS: 0 instructions at aaaaaaa, 100 instructions at ddddddd.');
+      expect(cpuSummary()).toHaveTextContent('CPU_INSTRUCTIONS: 4 snapshots, first 0 instructions at aaaaaaa, latest 100 instructions at ddddddd.');
     });
 
     it('zooms every chart into the chosen section and resets it', async () => {
@@ -831,7 +904,7 @@ describe('Dashboard App UI Component', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Select snapshots 2 to 3' }));
 
       expect(screen.getByRole('status', { name: 'Visible range' })).toHaveTextContent('Showing 2 of 4 snapshots, bbbbbbb to ccccccc.');
-      expect(cpuSummary()).toHaveTextContent('CPU_INSTRUCTIONS: 200 instructions at bbbbbbb, 250 instructions at ccccccc.');
+      expect(cpuSummary()).toHaveTextContent('CPU_INSTRUCTIONS: 2 snapshots, first 200 instructions at bbbbbbb, latest 250 instructions at ccccccc.');
       expect(within(screen.getByRole('list', { name: 'Ledger bytes summary' })).getAllByRole('listitem')[0]).toHaveTextContent('at bbbbbbb');
       // The status card still reads the whole history.
       expect(screen.getByText('SYS.LATEST_COMMIT').closest('.glass-panel')).toHaveTextContent('ddddddd');
@@ -866,20 +939,20 @@ describe('Dashboard App UI Component', () => {
       fireEvent.click(screen.getByRole('button', { name: '% change' }));
       expect(screen.getByRole('button', { name: '% change' })).toHaveAttribute('aria-pressed', 'true');
       // All functions: 400, 600, 750.
-      expect(cpuSummary()).toHaveTextContent('CPU_INSTRUCTIONS: +87.5% at ccccccc since aaaaaaa.');
+      expect(cpuSummary()).toHaveTextContent('CPU_INSTRUCTIONS: 3 snapshots, latest +87.5% at ccccccc since aaaaaaa.');
 
       const picker = screen.getByRole('combobox', { name: /Function/i });
       fireEvent.focus(picker);
       fireEvent.change(picker, { target: { value: 'mint' } });
       fireEvent.keyDown(picker, { key: 'Enter' });
       expect(screen.getByRole('button', { name: '% change' })).toHaveAttribute('aria-pressed', 'true');
-      expect(cpuSummary()).toHaveTextContent('CPU_INSTRUCTIONS: +25% at ccccccc since bbbbbbb.');
+      expect(cpuSummary()).toHaveTextContent('CPU_INSTRUCTIONS: 3 snapshots, 1 of 3 snapshots not measured; latest +25% at ccccccc since bbbbbbb.');
       expect(screen.getByRole('region', { name: 'CPU instructions' })).toHaveTextContent('CPU_INSTRUCTIONS is measured from bbbbbbb, its first known non-zero value in this range.');
       // Read and write bytes are 0 throughout in these snapshots.
       expect(screen.getByRole('region', { name: 'Ledger bytes' })).toHaveTextContent('READ_BYTES is 0 at every known point, so it has no percent change.');
 
       fireEvent.click(screen.getByRole('button', { name: 'Absolute' }));
-      expect(cpuSummary()).toHaveTextContent('CPU_INSTRUCTIONS: 0 instructions at aaaaaaa, 250 instructions at ccccccc.');
+      expect(cpuSummary()).toHaveTextContent('CPU_INSTRUCTIONS: 3 snapshots, first 0 instructions at aaaaaaa, latest 250 instructions at ccccccc.');
     });
 
     it('measures percent change from the first snapshot of the chosen section', async () => {
@@ -890,7 +963,7 @@ describe('Dashboard App UI Component', () => {
       fireEvent.click(screen.getByRole('button', { name: '% change' }));
       fireEvent.click(screen.getByRole('button', { name: 'Select snapshots 2 to 3' }));
 
-      expect(cpuSummary()).toHaveTextContent('CPU_INSTRUCTIONS: +25% at ccccccc since bbbbbbb.');
+      expect(cpuSummary()).toHaveTextContent('CPU_INSTRUCTIONS: 2 snapshots, latest +25% at ccccccc since bbbbbbb.');
       expect(screen.getByRole('region', { name: 'CPU instructions' })).not.toHaveTextContent('is measured from');
     });
 
@@ -912,8 +985,8 @@ describe('Dashboard App UI Component', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Select snapshots 2 to 3' }));
 
       const items = within(screen.getByRole('list', { name: 'CPU instructions summary' })).getAllByRole('listitem');
-      expect(items[0]).toHaveTextContent('mint: +25% at ccccccc since bbbbbbb.');
-      expect(items[1]).toHaveTextContent('burn: +25% at ccccccc since bbbbbbb.');
+      expect(items[0]).toHaveTextContent('mint: 2 snapshots, latest +25% at ccccccc since bbbbbbb.');
+      expect(items[1]).toHaveTextContent('burn: 2 snapshots, latest +25% at ccccccc since bbbbbbb.');
 
       fireEvent.click(screen.getByRole('checkbox', { name: 'mint' }));
       fireEvent.click(screen.getByRole('checkbox', { name: 'burn' }));
