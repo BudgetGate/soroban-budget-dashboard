@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import type { Snapshot, SnapshotFunction } from './api';
-import { compareFunctionNames, comparisonRows, functionChanges, functionHistory, functionKey, functionSummaries, groupFunctionSummaries, hasCpuRegression, METRIC_KEYS, metricValue, OTHER_KEY, STACK_NAMED, stackedSeries, toChartPoints, topMovers, toRelativePoints } from './metrics';
-import type { ChartPoint, FunctionRow, MetricKey } from './metrics';
+import { compareFunctionNames, comparisonRows, functionChanges, functionHistory, functionKey, functionSummaries, groupFunctionSummaries, detectRegressions, REGRESSION_LIMIT_PCT, riseKey, withRegressionMarks, heatMapRows, hasUsableMemory, MEMORY_KEY, memoryRows, memoryValue, METRIC_KEYS, metricValue, OTHER_KEY, STACK_NAMED, stackedSeries, toChartPoints, snapshotDetail, topMovers, toRelativePoints, summarizeNetworks, usableMemory, TREND_WINDOW } from './metrics';
+import type { ChartPoint, FunctionRow, MetricKey, SeriesRow } from './metrics';
 
 function fn(name: string, overrides: Partial<SnapshotFunction> = {}): SnapshotFunction {
   return {
@@ -138,23 +138,50 @@ describe('functionHistory', () => {
   });
 });
 
-describe('hasCpuRegression', () => {
+describe('detectRegressions', () => {
   const cpu = (value: number, name = 'mint') => fn(name, { cpu_instructions: value });
 
-  const cases: { name: string; snapshots: SnapshotFunction[][]; want: boolean }[] = [
-    { name: 'no snapshots', snapshots: [], want: false },
-    { name: 'one snapshot', snapshots: [[cpu(100)]], want: false },
-    { name: 'a rise above 10%', snapshots: [[cpu(100)], [cpu(111)]], want: true },
-    { name: 'a rise of exactly 10%', snapshots: [[cpu(100)], [cpu(110)]], want: false },
-    { name: 'a fall', snapshots: [[cpu(100)], [cpu(50)]], want: false },
-    { name: 'a rise in only one of two functions', snapshots: [[cpu(100), cpu(100, 'burn')], [cpu(100), cpu(200, 'burn')]], want: true },
-    { name: 'a rise before the last two snapshots', snapshots: [[cpu(100)], [cpu(200)], [cpu(200)]], want: false },
-    { name: 'a new function', snapshots: [[cpu(100)], [cpu(100), cpu(900, 'burn')]], want: false },
-    { name: 'a name repeated in the latest snapshot', snapshots: [[cpu(100)], [cpu(100), cpu(900)]], want: false },
-    { name: 'a name repeated in the previous snapshot', snapshots: [[cpu(100), cpu(100)], [cpu(900)]], want: false },
+  const cases: { name: string; snapshots: SnapshotFunction[][]; want: { hasRegression: boolean; affectedFunctions: number; affectedMetrics: MetricKey[]; comparable: boolean } }[] = [
+    { name: 'no snapshots', snapshots: [], want: { hasRegression: false, affectedFunctions: 0, affectedMetrics: [], comparable: false } },
+    { name: 'one snapshot', snapshots: [[cpu(100)]], want: { hasRegression: false, affectedFunctions: 0, affectedMetrics: [], comparable: false } },
+    { name: 'a CPU rise above 10%', snapshots: [[cpu(100)], [cpu(111)]], want: { hasRegression: true, affectedFunctions: 1, affectedMetrics: ['cpu_instructions'], comparable: true } },
+    { name: 'a rise of exactly 10%', snapshots: [[cpu(100)], [cpu(110)]], want: { hasRegression: false, affectedFunctions: 0, affectedMetrics: [], comparable: true } },
+    { name: 'a fall', snapshots: [[cpu(100)], [cpu(50)]], want: { hasRegression: false, affectedFunctions: 0, affectedMetrics: [], comparable: true } },
+    { name: 'a write_bytes rise above 10%', snapshots: [[fn('mint', { write_bytes: 100 })], [fn('mint', { write_bytes: 300 })]], want: { hasRegression: true, affectedFunctions: 1, affectedMetrics: ['write_bytes'], comparable: true } },
+    { name: 'a read_bytes rise above 10%', snapshots: [[fn('mint', { read_bytes: 100 })], [fn('mint', { read_bytes: 115 })]], want: { hasRegression: true, affectedFunctions: 1, affectedMetrics: ['read_bytes'], comparable: true } },
+    { name: 'a read_entries rise above 10%', snapshots: [[fn('mint', { read_entries: 10 })], [fn('mint', { read_entries: 12 })]], want: { hasRegression: true, affectedFunctions: 1, affectedMetrics: ['read_entries'], comparable: true } },
+    { name: 'a write_entries rise from zero', snapshots: [[fn('mint', { write_entries: 0 })], [fn('mint', { write_entries: 1 })]], want: { hasRegression: true, affectedFunctions: 1, affectedMetrics: ['write_entries'], comparable: true } },
+    { name: 'zero staying zero is not a regression', snapshots: [[fn('mint', { write_bytes: 0 })], [fn('mint', { write_bytes: 0 })]], want: { hasRegression: false, affectedFunctions: 0, affectedMetrics: [], comparable: true } },
+    { name: 'unknown entry counts are never a regression', snapshots: [[fn('mint', { read_entries: undefined, write_entries: null })], [fn('mint', { read_entries: 5, write_entries: 5 })]], want: { hasRegression: false, affectedFunctions: 0, affectedMetrics: [], comparable: true } },
+    {
+      name: 'counts distinct affected functions and lists all affected metrics',
+      snapshots: [
+        [fn('mint', { cpu_instructions: 100, write_bytes: 100 }), fn('burn', { read_bytes: 100 })],
+        [fn('mint', { cpu_instructions: 200, write_bytes: 200 }), fn('burn', { read_bytes: 200 })],
+      ],
+      want: { hasRegression: true, affectedFunctions: 2, affectedMetrics: ['cpu_instructions', 'read_bytes', 'write_bytes'], comparable: true },
+    },
+    { name: 'a rise before the last two snapshots', snapshots: [[cpu(100)], [cpu(200)], [cpu(200)]], want: { hasRegression: false, affectedFunctions: 0, affectedMetrics: [], comparable: true } },
+    { name: 'a new function', snapshots: [[cpu(100)], [cpu(100), cpu(900, 'burn')]], want: { hasRegression: false, affectedFunctions: 0, affectedMetrics: [], comparable: true } },
+    { name: 'a name repeated in the latest snapshot', snapshots: [[cpu(100)], [cpu(100), cpu(900)]], want: { hasRegression: false, affectedFunctions: 0, affectedMetrics: [], comparable: true } },
+    { name: 'a name repeated in the previous snapshot', snapshots: [[cpu(100), cpu(100)], [cpu(900)]], want: { hasRegression: false, affectedFunctions: 0, affectedMetrics: [], comparable: true } },
   ];
-  it.each(cases)('$name → $want', ({ snapshots, want }) => {
-    expect(hasCpuRegression(snapshots.map(functions => snapshot(functions)))).toBe(want);
+  it.each(cases)('$name', ({ snapshots, want }) => {
+    expect(detectRegressions(snapshots.map(functions => snapshot(functions)))).toEqual(want);
+  });
+});
+
+describe('summarizeNetworks', () => {
+  it('groups snapshots by network with counts and latest timestamps', () => {
+    const snaps: Snapshot[] = [
+      { ...snapshot([fn('mint')]), network: 'testnet', generated_at: '2026-08-01T10:00:00Z' },
+      { ...snapshot([fn('mint')]), network: 'mainnet', generated_at: '2026-08-02T10:00:00Z' },
+      { ...snapshot([fn('mint')]), network: 'testnet', generated_at: '2026-08-03T10:00:00Z' },
+    ];
+    expect(summarizeNetworks(snaps)).toEqual([
+      { network: 'testnet', count: 2, lastGeneratedAt: '2026-08-03T10:00:00Z' },
+      { network: 'mainnet', count: 1, lastGeneratedAt: '2026-08-02T10:00:00Z' },
+    ]);
   });
 });
 
@@ -499,5 +526,200 @@ describe('stackedSeries', () => {
 
   it('is empty for an empty history', () => {
     expect(stackedSeries([], 'cpu_instructions', false)).toEqual({ parts: [], rows: [], grouped: [] });
+  });
+});
+
+describe('withRegressionMarks', () => {
+  const rows = (values: (number | null)[]): SeriesRow[] => values.map((cpu, i) => ({ commit: `c${i}`, cpu }));
+  const rises = (values: (number | null)[]) => withRegressionMarks(rows(values), ['cpu']).map(row => row[riseKey('cpu')]);
+
+  it('states the limit as 10%', () => {
+    expect(REGRESSION_LIMIT_PCT).toBe(10);
+  });
+
+  it('marks a rise above the limit with its percentage and nothing else', () => {
+    expect(rises([100, 125, 125, 100, 150])).toEqual([null, 25, null, null, 50]);
+  });
+
+  it('does not mark a rise of exactly the limit, as the regression card does not', () => {
+    expect(rises([100, 110, 121.5])).toEqual([null, null, expect.closeTo(10.45, 1)]);
+  });
+
+  it('compares with the last known value across a gap, and never marks an unknown value', () => {
+    expect(rises([100, null, 200, null])).toEqual([null, null, 100, null]);
+  });
+
+  it('does not mark a rise from 0 or from the start', () => {
+    expect(rises([0, 50, 100])).toEqual([null, null, 100]);
+    expect(rises([null, 50])).toEqual([null, null]);
+  });
+
+  it('marks each series on its own and leaves the rows it was given alone', () => {
+    const input: SeriesRow[] = [{ commit: 'a', x: 10, y: 10 }, { commit: 'b', x: 20, y: 10 }];
+    const marked = withRegressionMarks(input, ['x', 'y']);
+    expect(marked[1]).toMatchObject({ [riseKey('x')]: 100, [riseKey('y')]: null });
+    expect(input[1]).toEqual({ commit: 'b', x: 20, y: 10 });
+  });
+
+  it('rises in the sum of all functions, not in one function', () => {
+    const points = toChartPoints([
+      snapshotAt('aaaaaaa111', [fn('mint', { cpu_instructions: 100 }), fn('burn', { cpu_instructions: 100 })]),
+      snapshotAt('bbbbbbb222', [fn('mint', { cpu_instructions: 150 }), fn('burn', { cpu_instructions: 40 })]),
+    ], 'all');
+    expect(withRegressionMarks(points, ['cpu_instructions'])[1][riseKey('cpu_instructions')]).toBeNull();
+  });
+});
+
+describe('heatMapRows', () => {
+  it('gives each function a cell per snapshot, telling absent, unknown, first and changed apart', () => {
+    const rows = heatMapRows([
+      snapshotAt('aaaaaaa111', [fn('bump', { cpu_instructions: 100 }), fn('mint', { cpu_instructions: 0 })]),
+      snapshotAt('bbbbbbb222', [fn('bump', { cpu_instructions: 100 }), fn('mint', { cpu_instructions: 50 })]),
+      snapshotAt('ccccccc333', [fn('mint', { cpu_instructions: 60 })]),
+      snapshotAt('ddddddd444', [fn('bump', { cpu_instructions: 130 }), fn('mint'), fn('mint')]),
+    ], ['bump', 'mint'], 'cpu_instructions');
+
+    expect(rows.map(r => r.name)).toEqual(['bump', 'mint']);
+    expect(rows[0].cells).toEqual([
+      { kind: 'first', value: 100, changePct: null },
+      { kind: 'change', value: 100, changePct: 0 },
+      { kind: 'absent', value: null, changePct: null },
+      // Measured from the previous measurement, across the snapshot without bump.
+      { kind: 'change', value: 130, changePct: 30 },
+    ]);
+    expect(rows[1].cells.map(c => c.kind)).toEqual([
+      'first',
+      // The value before was 0: no change can be measured from it.
+      'first',
+      'change',
+      // A repeated name has no known value.
+      'unknown',
+    ]);
+  });
+
+  it('marks a value core did not record as unknown, not 0', () => {
+    const rows = heatMapRows([
+      snapshotAt('aaaaaaa111', [fn('bump', { read_entries: 3 })]),
+      snapshotAt('bbbbbbb222', [fn('bump', { read_entries: null })]),
+    ], ['bump'], 'read_entries');
+    expect(rows[0].cells[1]).toEqual({ kind: 'unknown', value: null, changePct: null });
+  });
+});
+
+describe('functionSummaries recent rows', () => {
+  it('keeps the last TREND_WINDOW measurements of each function, oldest first, without snapshots that lack it', () => {
+    const snapshots = Array.from({ length: TREND_WINDOW + 5 }, (_, i) =>
+      snapshotAt(`c${String(i).padStart(9, '0')}`, i === TREND_WINDOW ? [fn('other')] : [fn('bump', { cpu_instructions: 100 + i })]),
+    );
+    const bump = functionSummaries(snapshots).find(s => s.name === 'bump')!;
+    expect(bump.recent).toHaveLength(TREND_WINDOW);
+    expect(bump.recent.every(r => r.present)).toBe(true);
+    expect(bump.recent.at(-1)!.values.cpu_instructions).toBe(100 + TREND_WINDOW + 4);
+    expect(bump.recent[0].values.cpu_instructions).toBe(104);
+  });
+
+  it('keeps a snapshot that repeats the name, with unknown values', () => {
+    const summaries = functionSummaries([
+      snapshotAt('aaaaaaa111', [fn('bump', { cpu_instructions: 100 })]),
+      snapshotAt('bbbbbbb222', [fn('bump'), fn('bump')]),
+      snapshotAt('ccccccc333', [fn('bump', { cpu_instructions: 120 })]),
+    ]);
+    expect(summaries[0].recent.map(r => r.values.cpu_instructions)).toEqual([100, null, 120]);
+  });
+});
+
+describe('memory', () => {
+  it.each([
+    [1_134_567, 1_134_567],
+    // Old core wrote 0 when the RPC sent no memory: not a measurement.
+    [0, null],
+    [null, null],
+    [Number.NaN, null],
+    [-5, null],
+  ])('memory_bytes %s is usable as %s', (memory, usable) => {
+    expect(usableMemory(fn('bump', { memory_bytes: memory }))).toBe(usable);
+  });
+
+  it('sums all functions only when every part is known', () => {
+    expect(memoryValue(snapshot([fn('a', { memory_bytes: 100 }), fn('b', { memory_bytes: 50 })]), 'all')).toBe(150);
+    expect(memoryValue(snapshot([fn('a', { memory_bytes: 100 }), fn('b', { memory_bytes: 0 })]), 'all')).toBeNull();
+    expect(memoryValue(snapshot([]), 'all')).toBeNull();
+  });
+
+  it('gives one function, never a missing or repeated one', () => {
+    expect(memoryValue(snapshot([fn('a', { memory_bytes: 100 })]), 'a')).toBe(100);
+    expect(memoryValue(snapshot([fn('a', { memory_bytes: 100 })]), 'b')).toBeNull();
+    expect(memoryValue(snapshot([fn('a', { memory_bytes: 100 }), fn('a', { memory_bytes: 120 })]), 'a')).toBeNull();
+  });
+
+  it('is shown only when some snapshot has a usable value', () => {
+    expect(hasUsableMemory([snapshot([fn('a', { memory_bytes: null })]), snapshot([fn('a', { memory_bytes: 0 })])])).toBe(false);
+    expect(hasUsableMemory([snapshot([fn('a', { memory_bytes: null })]), snapshot([fn('a', { memory_bytes: 7 })])])).toBe(true);
+    expect(hasUsableMemory([])).toBe(false);
+  });
+
+  it('gives chart rows for the selection or for compared functions', () => {
+    const snapshots = [
+      snapshotAt('aaaaaaa111', [fn('a', { memory_bytes: 100 }), fn('b', { memory_bytes: null })]),
+      snapshotAt('bbbbbbb222', [fn('a', { memory_bytes: 110 }), fn('b', { memory_bytes: 40 })]),
+    ];
+    expect(memoryRows(snapshots, 'all')).toEqual([{ commit: 'aaaaaaa', [MEMORY_KEY]: null }, { commit: 'bbbbbbb', [MEMORY_KEY]: 150 }]);
+    expect(memoryRows(snapshots, ['a', 'b'])).toEqual([
+      { commit: 'aaaaaaa', [functionKey('a')]: 100, [functionKey('b')]: null },
+      { commit: 'bbbbbbb', [functionKey('a')]: 110, [functionKey('b')]: 40 },
+    ]);
+  });
+
+  it('is in each history row, with its change since the last known value', () => {
+    const rows = functionHistory([
+      snapshotAt('aaaaaaa111', [fn('bump', { memory_bytes: 1_134_567 })]),
+      snapshotAt('bbbbbbb222', [fn('bump', { memory_bytes: 1_150_869 })]),
+      snapshotAt('ccccccc333', []),
+      snapshotAt('ddddddd444', [fn('bump', { memory_bytes: 1_150_869 })]),
+      snapshotAt('eeeeeee555', [fn('bump', { memory_bytes: 0 })]),
+      snapshotAt('fffffff666', [fn('bump', { memory_bytes: 1_000_000 })]),
+    ], 'bump');
+    expect(rows.map(r => r.memory)).toEqual([1_134_567, 1_150_869, null, 1_150_869, null, 1_000_000]);
+    expect(rows[0].memoryChangePct).toBeNull();
+    expect(rows[1].memoryChangePct).toBeCloseTo(1.437, 2);
+    // Across a snapshot without the function, as for the other metrics.
+    expect(rows[3].memoryChangePct).toBe(0);
+    // No change from or to an unknown value.
+    expect(rows[4].memoryChangePct).toBeNull();
+    expect(rows[5].memoryChangePct).toBeNull();
+  });
+
+  it('is left out of the regression check', () => {
+    expect(detectRegressions([
+      snapshot([fn('bump', { cpu_instructions: 100, memory_bytes: 100 })]),
+      snapshot([fn('bump', { cpu_instructions: 100, memory_bytes: 500 })]),
+    ]).hasRegression).toBe(false);
+  });
+});
+
+describe('snapshotDetail', () => {
+  const history = [
+    snapshot([fn('mint', { cpu_instructions: 100 }), fn('burn')]),
+    snapshot([fn('mint', { cpu_instructions: 150 }), fn('burn'), fn('burn')]),
+  ];
+
+  it('gives the metadata and every function with its change since its previous measurement', () => {
+    const detail = snapshotDetail(history, 1);
+    expect(detail).toMatchObject({ commit: 'abcdef0123', network: 'testnet', schemaVersion: '2.0' });
+    expect(detail?.functions.map(f => f.name)).toEqual(['mint', 'burn']);
+    expect(detail?.functions[0].row.values.cpu_instructions).toBe(150);
+    expect(detail?.functions[0].row.changePct.cpu_instructions).toBe(50);
+    // A repeated name is listed once and counts as unmeasured.
+    expect(detail?.functions[1].row).toMatchObject({ present: false, repeated: true });
+  });
+
+  it('keeps missing metadata empty for the panel to show as not recorded', () => {
+    const detail = snapshotDetail([{ ...snapshot([]), commit_sha: '', network: '' }], 0);
+    expect(detail).toMatchObject({ commit: '', network: '', functions: [] });
+  });
+
+  it('is null outside the history', () => {
+    expect(snapshotDetail(history, 2)).toBeNull();
+    expect(snapshotDetail(history, -1)).toBeNull();
   });
 });

@@ -2,7 +2,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as api from './api';
 import type { SnapshotHistory } from './api';
-import { useHistory } from './useHistory';
+import { useHistory, useSecondHistory } from './useHistory';
 
 vi.mock('./api', async () => {
   const actual = await vi.importActual<typeof import('./api')>('./api');
@@ -82,9 +82,60 @@ describe('useHistory', () => {
     await act(async () => requests[0].resolve(historyOf('old')));
 
     act(() => result.current.load(''));
-    expect(result.current.state).toEqual({ status: 'loading' });
+    expect(result.current.state).toMatchObject({ status: 'ready', history: historyOf('old') });
+    expect(result.current.refresh).toEqual({ status: 'refreshing' });
     await act(async () => requests[1].resolve(historyOf('new')));
     expect(result.current.state).toMatchObject({ status: 'ready', history: historyOf('new') });
+    expect(result.current.refresh).toBeNull();
+  });
+
+  it.each([failure, rateLimit])('keeps the loaded history when a refresh fails: $message', async error => {
+    const requests = controlledFetches();
+    const { result } = renderHook(() => useHistory());
+    await act(async () => requests[0].resolve(historyOf('old')));
+
+    act(() => result.current.load(''));
+    await act(async () => requests[1].reject(error));
+    expect(result.current.state).toMatchObject({ status: 'ready', history: historyOf('old') });
+    expect(result.current.refresh).toEqual({ status: 'failed', error, failedAt: expect.any(Date), loadedAt: expect.any(Date) });
+
+    // A second try starts from the same old data.
+    act(() => result.current.load(''));
+    expect(result.current.state).toMatchObject({ status: 'ready', history: historyOf('old') });
+    expect(result.current.refresh).toEqual({ status: 'refreshing' });
+    await act(async () => requests[2].resolve(historyOf('new')));
+    expect(result.current.state).toMatchObject({ status: 'ready', history: historyOf('new') });
+    expect(result.current.refresh).toBeNull();
+  });
+
+  it('never shows the old history for another source, also when that one fails', async () => {
+    const requests = controlledFetches();
+    const { result } = renderHook(() => useHistory());
+    await act(async () => requests[0].resolve(historyOf('old')));
+
+    act(() => result.current.load('https://example.test/b.json'));
+    expect(result.current.state).toEqual({ status: 'loading' });
+    expect(result.current.refresh).toBeNull();
+    await act(async () => requests[1].reject(failure));
+    expect(result.current.state).toEqual({ status: 'failed', error: failure });
+    expect(result.current.refresh).toBeNull();
+
+    // Nor when the first source is asked for again: its history was dropped.
+    act(() => result.current.load(''));
+    expect(result.current.state).toEqual({ status: 'loading' });
+  });
+
+  it('shows a refresh that finds an empty history as empty', async () => {
+    const requests = controlledFetches();
+    const { result } = renderHook(() => useHistory());
+    await act(async () => requests[0].resolve(historyOf('old')));
+    act(() => result.current.load(''));
+    await act(async () => requests[1].resolve({ snapshots: [] }));
+    expect(result.current.state).toEqual({ status: 'empty' });
+
+    act(() => result.current.load(''));
+    await act(async () => requests[2].reject(failure));
+    expect(result.current.state).toEqual({ status: 'failed', error: failure });
   });
 
   it('ignores an old answer that arrives before the newer one', async () => {
@@ -110,5 +161,45 @@ describe('useHistory', () => {
     await act(async () => requests[0].resolve(historyOf('a')));
     expect(result.current.source).toBe('https://example.test/b.json');
     expect(result.current.state).toMatchObject({ status: 'ready', history: historyOf('b') });
+  });
+});
+
+describe('useSecondHistory', () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    vi.mocked(api.githubFetchInfo).mockReturnValue(info);
+  });
+
+  it('loads nothing until a source is given', () => {
+    const { result } = renderHook(() => useSecondHistory());
+    expect(result.current).toMatchObject({ source: null, state: null });
+    expect(fetchHistory).not.toHaveBeenCalled();
+  });
+
+  it('loads a source, keeps a failure to itself, and clears', async () => {
+    const requests = controlledFetches();
+    const { result } = renderHook(() => useSecondHistory());
+
+    act(() => result.current.load('https://example.test/b.json'));
+    expect(result.current).toMatchObject({ source: 'https://example.test/b.json', state: { status: 'loading' } });
+    await act(async () => requests[0].reject(new Error('broken')));
+    expect(result.current.state).toMatchObject({ status: 'failed', error: { message: 'broken' } });
+
+    act(() => result.current.load('https://example.test/c.json'));
+    await act(async () => requests[1].resolve(historyOf('c')));
+    expect(result.current.state).toEqual({ status: 'ready', history: historyOf('c'), fetchInfo: null });
+
+    act(() => result.current.clear());
+    expect(result.current).toMatchObject({ source: null, state: null });
+    expect(fetchHistory).toHaveBeenCalledTimes(2);
+  });
+
+  it('ignores an answer that arrives after clearing', async () => {
+    const requests = controlledFetches();
+    const { result } = renderHook(() => useSecondHistory());
+    act(() => result.current.load('https://example.test/b.json'));
+    act(() => result.current.clear());
+    await act(async () => requests[0].resolve(historyOf('b')));
+    expect(result.current.state).toBeNull();
   });
 });

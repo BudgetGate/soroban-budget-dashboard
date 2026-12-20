@@ -9,54 +9,60 @@
 
 <p align="center"><a href="https://budgetgate.github.io/docs/">Docs</a> · <a href="https://budgetgate.github.io/docs/#see-it-run">Demo (75 s)</a> · <a href="https://budgetgate-dashboard.vercel.app/">Dashboard</a> · <a href="https://github.com/BudgetGate/soroban-budget-core/discussions">Discussions</a></p>
 
+<p align="center">
+  <img src=".github/screenshots/overview.png" width="480" alt="Status cards for a real history: latest commit 7de6fca, regression state Clear, 6 functions tracked; below them, Trend alerts says no function is trending toward a cap or creeping up, followed by the rules.">
+</p>
 
-A web app that charts a history of [Budget Gate](https://github.com/BudgetGate/soroban-budget-core) snapshots, so you can see at which commit a Soroban contract function got more expensive. It runs entirely in the browser, with no backend.
+**See at which commit each function of your Soroban contract got more expensive: a web page that charts the history of [Budget Gate](https://github.com/BudgetGate/soroban-budget-core) snapshots, entirely in your browser, with no backend.**
 
-- Live: [budgetgate-dashboard.vercel.app](https://budgetgate-dashboard.vercel.app/)
-- User docs: [budgetgate.github.io/docs/dashboard](https://budgetgate.github.io/docs/dashboard/)
+> Budget Gate is early-stage: it is not audited and not production-ready.
 
-Budget Gate is not audited and not production-ready.
+## See your own project in three steps
+
+1. In the [Budget Gate GitHub Action](https://github.com/BudgetGate/soroban-budget-action) (`v0.2.0` or later), set `history-branch: budgetgate-history` and give the job `contents: write`.
+2. Push to your default branch. Each push appends that commit's snapshot to `history.json` on the `budgetgate-history` branch.
+3. Open [budgetgate-dashboard.vercel.app](https://budgetgate-dashboard.vercel.app/) and enter `https://raw.githubusercontent.com/<owner>/<repo>/budgetgate-history/history.json` in the `DATASOURCE_URL` box.
+
+Until you enter a URL, the page shows built-in examples under a **Sample data** note. They are not measurements.
+
+<p align="center">
+  <img src=".github/screenshots/function-history.png" alt="The history table for deposit_alice, newest first: the same values at every commit from 79c99ec on, with ±0% changes, and &quot;not in this snapshot&quot; for the older commits.">
+</p>
+<p align="center"><sub>Pictures of a real public history: <a href="https://github.com/BudgetGate/budgetgate-action-test">budgetgate-action-test</a>'s, at commit db46827. More in <a href=".github/screenshots/README.md"><code>.github/screenshots/</code></a>; made with <code>npm run screenshots</code>.</sub></p>
 
 ## What it shows
 
-- **Data source.** Enter a URL in the `DATASOURCE_URL` box. It must return JSON in one of these forms, using [core snapshots](https://github.com/BudgetGate/soroban-budget-core/blob/main/SCHEMA.md) with `schema_version` `1.0` or `2.0`:
-  - a history: an object with a `snapshots` array;
-  - a single snapshot: an object with `schema_version`, `functions` and the other snapshot fields;
-  - a list of snapshots: a JSON array of snapshot objects, without the wrapper; it becomes a history ordered by each snapshot's `generated_at` time.
+Each feature in a paragraph; the exact rules are in the [dashboard docs](https://budgetgate.github.io/docs/dashboard/) and the [documentation page](https://budgetgate.github.io/docs/dashboard/documentation).
 
-  Two URL schemes work:
-  - `https://…`: any URL that returns the JSON.
-  - `github://owner/repo/branch/path/to/history.json`: a file in a public repository, read through the GitHub REST API without a token (60 requests per hour per IP address).
+**Data sources.** A `https://` URL that returns JSON, or `github://owner/repo/branch/path/to/history.json` for a file in a public repository, read through the GitHub API without a token. The file can be a history (an object with a `snapshots` array), a single snapshot, or a JSON array of snapshots, which is ordered by `generated_at`. Snapshots follow core's [`SCHEMA.md`](https://github.com/BudgetGate/soroban-budget-core/blob/main/SCHEMA.md) with `schema_version` `1.0` or `2.0`. To look at a snapshot written locally by core, serve it over `http://localhost` or [run the container](#self-hosting-with-a-container).
 
-  The [GitHub Action](https://github.com/BudgetGate/soroban-budget-action) writes this file when its `history-branch` input is set: each push to the default branch appends that commit's snapshot to `history.json` on the branch. For a public repository, enter `https://raw.githubusercontent.com/<owner>/<repo>/budgetgate-history/history.json` (GitHub serves it to browsers on other sites and may cache it for up to 5 minutes). To look at a snapshot written locally by core, serve the file over `http://localhost` or load it from a repository; the same schema checks apply.
+**Recent sources.** The last 5 sources that loaded are kept in this browser's `localStorage` and offered when the URL box has focus. Addresses with a user name, password or token-like query are never stored. Sources can be removed one by one or all at once.
 
-  A single snapshot is shown as a history with one entry. Because there is nothing to compare, its change percentages are empty, the regression card says it needs two snapshots instead of showing **Clear**, and trend alerts say they need at least two snapshots. A first-run guide explains what the single snapshot's numbers mean and how to start a history.
+**Status cards.** The latest commit, the number of tracked functions, and a regression state that checks all five metrics between the last two snapshots for a rise of more than 10%, or any rise from 0 (core's default rule), and says how many functions and which metrics rose. With one snapshot it says it needs two.
 
-  Without a URL, the page shows built-in examples under a **Sample data** note. They are not measurements.
-- **Recent sources.** Successfully loaded source addresses are kept only in this browser's `localStorage` (the last 5, newest first) and offered in a keyboard-accessible list when the URL box has focus. Addresses with a user name, password or token-like query are not stored. A source can be removed, all can be cleared, and the page still works when browser storage is blocked.
-- **Charts**, per snapshot, for one function or all functions summed:
-  - CPU instructions
-  - Ledger bytes: read and write
-  - Footprint entries: all and read-write
+**Networks.** When a history holds snapshots from more than one network, a selector picks one (the newest snapshot's network at first), says how many snapshots it hides, and every card, alert, chart and table follows it. A snapshot with no recorded network is not a network of its own: it is shown when the history has one network and hidden when it has more.
 
-  A value that is missing or `null` is drawn as a gap, not as 0. Memory is not charted, because core records it as `null`.
-- **Per-function tables**, under the charts:
-  - With all functions selected, **Functions** lists each function's latest measurement: the commit it came from, every metric with its change since the function's previous measurement, and its `pct_of_network_cap`. A function missing from the latest snapshot is marked "not in latest snapshot".
-  - Selecting a function (in that table or the filter) shows its **History**: one row per snapshot, newest first, with each metric and its change, so a jump can be traced to its commit. Changes are against the last snapshot that contained the function; there is no change from a previous value of 0 or to an unknown value.
+**Trend alerts.** Slow growth that the single-commit card misses, for functions in the latest snapshot: a function projected to reach 80% of a network cap within 10 commits, and a metric that rose in each of the last 3 measurements by 10% or more in total. Each alert shows its numbers and opens the function's history. The panel and the charts link to the guide to [reading the charts](https://budgetgate.github.io/docs/dashboard/reading-charts).
 
-  An unreported value says "not reported"; a `pct_of_network_cap` of 0 (snapshots made before core read network caps) and an empty commit SHA say "not recorded".
-- **Cards:** the latest commit, the number of tracked functions, and a regression state that flags a CPU increase of more than 10% between the last two snapshots. Only CPU is checked and the 10% is fixed; core's own thresholds are not applied here.
-- **Trend alerts**, above the charts, for functions in the latest snapshot. They catch slow growth that the single-commit card misses:
-  - **Cap projection:** a least-squares line through the function's `pct_of_network_cap` over its last 5 measurements; flagged when the line reaches 80% within 10 commits, or the share is already at 80%. Needs 5 measurements with a cap figure (snapshots made before core read caps have 0 and are skipped); the panel says when no function has them. `pct_of_network_cap` is the highest share of any one metric's cap, so the alert does not say which metric.
-  - **Creep:** a metric that rose in each of the function's last 3 measurements and by 10% or more in total.
+**Download.** Above the charts, **Whole history** saves the loaded history as a `history.json` this page can load again, and **Only what is shown** saves the chosen functions and range. A part, and sample data, say so in the file's `dashboard_note`. The file name has the project and the day of the download.
 
-  The 80% and 10% match core's `--cap-warning-pct` and `--max-delta-pct` defaults; they are fixed here. Each alert shows the numbers behind it and opens the function's history.
-- **Errors:** an unknown `schema_version` or a malformed history is shown as an error naming the snapshot. A GitHub rate limit (403/429) is shown as **RATE_LIMITED** with the time to try again, when GitHub gives one.
+**Top movers and function changes.** The largest rises and falls of a metric over the last commit, the last 10 or the whole history; and each commit that added or removed functions, with a possible rename when the two share a fixture.
+
+**Charts.** CPU instructions, ledger bytes (read and write) and footprint entries (all and read-write), per commit, for all functions summed, one function, or up to 5 compared. Each axis carries its unit, and lines differ by dash pattern, not only by color. A strip above the charts selects a range of commits, a switch shows percent change instead of absolute values, and **By function** stacks each function's part of the total.
+
+**Tables.** The latest measurement of every function, with its change and share of the network cap, optionally grouped by contract name; and, for one function, a row per snapshot so a jump can be traced to its commit.
+
+**Unknown is never 0.** A missing or `null` value is drawn as a gap and written as "not reported" or "not in this snapshot"; a sum over all functions is never taken over a partial set. Memory is not charted, because core records it as `null`.
+
+**Errors.** An unknown `schema_version` or a malformed file is an error naming the snapshot. A GitHub rate limit is shown as **RATE_LIMITED** with the time to try again, when GitHub gives one. A single snapshot gets a guide that explains its numbers and how to start a history.
 
 ## Limitations
 
-- History needs the GitHub Action's `history-branch` input (in the Action since `v0.2.0`). Private repositories cannot be read: the dashboard has no token.
-- A `github://` history is reused for as long as GitHub's `Cache-Control: max-age` says it is fresh (60 s on the Contents API), because without a token even a 304 Not Modified costs one of the 60 requests per hour; the page says when it was fetched and until when a refresh reuses it. An `https://` source is left to the browser's HTTP cache (raw.githubusercontent.com sends `max-age=300`, so a refresh within 5 minutes may show the same copy). The refresh button reloads even when the URL is unchanged.
+- **Public repositories only.** The dashboard has no token, so it cannot read private repositories, and `github://` sources share GitHub's limit of 60 unauthenticated requests per hour per IP address.
+- **Needs the Action's history.** Charts over time need the Action's `history-branch` input (since `v0.2.0`), which keeps the last 200 snapshots.
+- **Caching.** A `github://` history is reused for as long as GitHub says it is fresh (60 s on the Contents API); the page says when it was fetched. An `https://` source is left to the browser's cache: raw.githubusercontent.com may show the same copy for up to 5 minutes. The refresh button reloads even when the URL is unchanged. The page stays visible meanwhile; if the refresh fails, the old data stays with the reason and the time it was loaded.
+- **Fixed thresholds.** The 10% regression check, and the alerts' 80% and 10%, match core's defaults; the dashboard does not read your own flags.
+- **Cap alerts** need 5 measurements with a cap figure (snapshots made before core read network caps have none), and cannot say which metric is closing in on its cap.
 
 ## Development
 
@@ -73,6 +79,8 @@ npm run lint      # oxlint
 npm test          # Vitest
 npm run test:coverage  # Vitest with a coverage summary (CI runs this)
 npm run build     # type-check, then build into dist/
+npm run screenshots  # rebuild and retake .github/screenshots/ (needs: npx playwright-core install chromium)
+npm run generate-history  # invented test data into generated/ (see CONTRIBUTING.md)
 ```
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the rules for changes and pull requests.
@@ -80,6 +88,19 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the rules for changes and pull reques
 ## Deployment
 
 Vercel builds every pull request as a preview and deploys `main` to the live URL. `npm run build` writes a static site to `dist/`. `vercel.json` sets the response headers: a Content Security Policy (scripts from the site only; styles and fonts from the site and Google Fonts; data from any `https:` URL, since you choose the data source), no framing, `nosniff` and no referrer.
+
+## Self-hosting with a container
+
+The `Dockerfile` builds the site and serves it with nginx as an unprivileged user (uid 101) on port 8080, with the same response headers as `vercel.json`. No image is published; build it yourself:
+
+```bash
+docker build -t budgetgate-dashboard .
+docker run --rm -p 8080:8080 \
+  -v "$PWD/histories:/usr/share/nginx/html/histories:ro" \
+  budgetgate-dashboard
+```
+
+Open http://localhost:8080 and enter `/histories/history.json` (any file in the mounted folder) as the data source; `/histories/` lists the files. The mount is optional: `https://` and `github://` sources work as on the live site. History files are revalidated on every load, so a changed file shows on refresh. CI builds the image and checks the page, a mounted history and the headers (`docker/smoke-test.mjs`).
 
 ## Community
 

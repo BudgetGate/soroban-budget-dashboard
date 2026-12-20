@@ -22,6 +22,9 @@ export interface Snapshot {
 
 export interface SnapshotHistory {
   snapshots: Snapshot[];
+  // Only in files the dashboard saved or its test generator wrote (see historyFile.ts). Not checked
+  // on load, so it can be anything.
+  dashboard_note?: unknown;
 }
 
 // Built-in sample history, shown with a "Sample data" note until a data source URL is entered.

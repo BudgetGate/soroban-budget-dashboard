@@ -1,3 +1,15 @@
 .github/avatar.png
+.github/screenshots/by-function.png
+.github/screenshots/charts.png
+.github/screenshots/compare.png
+.github/screenshots/function-changes.png
+.github/screenshots/function-chart.png
+.github/screenshots/function-history.png
+.github/screenshots/functions-table.png
+.github/screenshots/history-range.png
+.github/screenshots/overview.png
+.github/screenshots/percent-change.png
+.github/screenshots/top-movers.png
+.github/screenshots/trend-alerts.png
 public/favicon.png
 src/assets/hero.png
