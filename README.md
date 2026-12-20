@@ -21,7 +21,7 @@
 
 1. In the [Budget Gate GitHub Action](https://github.com/BudgetGate/soroban-budget-action) (`v0.2.0` or later), set `history-branch: budgetgate-history` and give the job `contents: write`.
 2. Push to your default branch. Each push appends that commit's snapshot to `history.json` on the `budgetgate-history` branch.
-3. Open [budgetgate-dashboard.vercel.app](https://budgetgate-dashboard.vercel.app/) and enter `https://raw.githubusercontent.com/<owner>/<repo>/budgetgate-history/history.json` in the `DATASOURCE_URL` box.
+3. Open [budgetgate-dashboard.vercel.app](https://budgetgate-dashboard.vercel.app/) and enter `https://raw.githubusercontent.com/<owner>/<repo>/budgetgate-history/history.json` in the **Data source URL** box.
 
 Until you enter a URL, the page shows built-in examples under a **Sample data** note. They are not measurements.
 
@@ -54,7 +54,7 @@ Each feature in a paragraph; the exact rules are in the [dashboard docs](https:/
 
 **Unknown is never 0.** A missing or `null` value is drawn as a gap and written as "not reported" or "not in this snapshot"; a sum over all functions is never taken over a partial set. Memory is not charted, because core records it as `null`.
 
-**Errors.** An unknown `schema_version` or a malformed file is an error naming the snapshot. A GitHub rate limit is shown as **RATE_LIMITED** with the time to try again, when GitHub gives one. A single snapshot gets a guide that explains its numbers and how to start a history.
+**Errors.** An unknown `schema_version` or a malformed file is an error naming the snapshot. A GitHub rate limit is shown as **Too many requests** with the time to try again, when GitHub gives one. A single snapshot gets a guide that explains its numbers and how to start a history.
 
 ## Limitations
 

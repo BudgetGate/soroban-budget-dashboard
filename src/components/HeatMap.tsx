@@ -45,13 +45,14 @@ function cellLook(cell: HeatCell): { className: string; glyph: string } {
   const pct = cell.changePct ?? 0;
   if (pct === 0) return { className: 'bg-accent/10', glyph: '' };
   const size = Math.abs(pct);
-  const strength = size > LARGE ? 'font-bold ring-1 ring-inset ring-white' : '';
+  const strength = size > LARGE ? 'font-bold ring-1 ring-inset ring-ink' : '';
   if (pct > 0) {
     const shade = size > LARGE ? 'bg-alert' : size > 1 ? 'bg-alert/60' : 'bg-alert/30';
-    return { className: `${shade} ${strength} text-ink`, glyph: '▲' };
+    // A solid cell gets the text colour made for a filled colour; a pale one reads like the page.
+    return { className: `${shade} ${strength} ${size > LARGE ? 'text-on-alert' : 'text-ink'}`, glyph: '▲' };
   }
   const shade = size > LARGE ? 'bg-(--s3)' : size > 1 ? 'bg-(--s3)/60' : 'bg-(--s3)/30';
-  return { className: `${shade} ${strength} text-ink`, glyph: '▼' };
+  return { className: `${shade} ${strength} ${size > LARGE ? 'text-on-accent' : 'text-ink'}`, glyph: '▼' };
 }
 
 function commitLabel(snapshot: Snapshot): string {

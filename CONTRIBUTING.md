@@ -30,7 +30,7 @@ npm run generate-history -- --gaps 5 --repeated 2 --removed 1 --old-versions 5 -
 npm run generate-history -- --jumps 3 --growth 1 --networks 2 --seed 7
 ```
 
-With `npm run dev` running, load `http://localhost:5173/generated/long.json` in the `DATASOURCE_URL` box (use the port Vite prints).
+With `npm run dev` running, load `http://localhost:5173/generated/long.json` in the **Data source URL** box (use the port Vite prints).
 
 The same options and seed always give the same file. Files go to `generated/`, which git ignores and the build does not read. They are marked as generated in their data, and the page shows them under a **Generated data** note. Never use their numbers as examples of real costs.
 

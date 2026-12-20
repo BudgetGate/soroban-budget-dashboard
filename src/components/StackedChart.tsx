@@ -1,6 +1,8 @@
 import { memo, useContext, useId, useMemo, useState } from 'react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, ReferenceLine } from 'recharts';
 import type { Snapshot } from '../api';
+import HelpTip from './HelpTip';
+import { helpFor } from '../metricHelp';
 import { stackedSeries } from '../metrics';
 import type { MetricKey } from '../metrics';
 import ChartFullscreen from './ChartFullscreen';
@@ -44,7 +46,7 @@ function StackedChart({ title, unit, metric, snapshots, pinnedIndex, onHover, on
       <ChartFullscreen
         title={`${title} by function`}
         available={reported}
-        heading={<>{title} by function <span className="text-dim font-normal">({unit})</span></>}
+        heading={<>{title} by function{helpFor(title) && <HelpTip help={helpFor(title)!} />}{' '}<span className="text-dim font-normal">({unit})</span></>}
       >
       {large => reported ? (
         <div className={large ? 'flex-1 min-h-[200px] w-full' : 'h-[300px] w-full'}>

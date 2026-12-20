@@ -65,7 +65,7 @@ const HISTORY = {
 };
 
 function applySource(url: string) {
-  fireEvent.change(screen.getByPlaceholderText('DATASOURCE_URL'), { target: { value: url } });
+  fireEvent.change(screen.getByPlaceholderText('Data source URL'), { target: { value: url } });
   fireEvent.click(screen.getByRole('button', { name: 'Refresh Data' }));
 }
 
@@ -84,7 +84,7 @@ const SCREENS: Record<Screen, { reach: () => Promise<void> }> = {
       render(<App />);
       await screen.findByRole('note', { name: 'Sample data' });
       applySource('https://example.com/history.json');
-      await screen.findByText('SYS.REGRESSION_STATE');
+      await screen.findByText('Regression status');
       expect(screen.queryByRole('note', { name: 'Sample data' })).not.toBeInTheDocument();
     },
   },
@@ -100,21 +100,21 @@ const SCREENS: Record<Screen, { reach: () => Promise<void> }> = {
     async reach() {
       fetchHistory.mockRejectedValue(new Error('Failed to fetch history: HTTP 404'));
       render(<App />);
-      await screen.findByText('CRITICAL SYSTEM ERROR');
+      await screen.findByText('The data could not be loaded');
     },
   },
   'rate limit': {
     async reach() {
       fetchHistory.mockRejectedValue(new api.RateLimitError('The data source is rate-limiting requests (HTTP 403).', new Date(Date.UTC(2026, 11, 1, 13))));
       render(<App />);
-      await screen.findByText('RATE_LIMITED');
+      await screen.findByText('Too many requests');
     },
   },
   empty: {
     async reach() {
       fetchHistory.mockResolvedValue({ snapshots: [] });
       render(<App />);
-      await screen.findByText('NO_DATA_STREAM');
+      await screen.findByText('No snapshots');
     },
   },
 };

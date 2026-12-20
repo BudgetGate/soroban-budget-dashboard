@@ -1,4 +1,4 @@
-import { Activity, BookOpen } from 'lucide-react';
+import { Activity, BookOpen, Keyboard } from 'lucide-react';
 import SourceForm from './SourceForm';
 import ThemeSwitch from './ThemeSwitch';
 import type { ThemeChoice } from '../theme';
@@ -8,12 +8,13 @@ interface HeaderProps {
   recentSources: string[];
   onRemoveRecent: (url: string) => void;
   onClearRecent: () => void;
+  onShowShortcuts: () => void;
   refreshing: boolean;
   themeChoice: ThemeChoice;
   onThemeChange: (choice: ThemeChoice) => void;
 }
 
-function Header({ onApplySource, recentSources, onRemoveRecent, onClearRecent, refreshing, themeChoice, onThemeChange }: HeaderProps) {
+function Header({ onApplySource, recentSources, onRemoveRecent, onClearRecent, onShowShortcuts, refreshing, themeChoice, onThemeChange }: HeaderProps) {
   return (
     <header className="mb-10 flex flex-col md:flex-row items-start md:items-center justify-between pb-6 gap-6 glass-panel p-6 relative">
       <div className="flex items-center gap-4 relative z-10 min-w-0 max-w-full md:shrink-0">
@@ -21,8 +22,8 @@ function Header({ onApplySource, recentSources, onRemoveRecent, onClearRecent, r
           <Activity className="w-8 h-8 text-accent" />
         </div>
         <div className="min-w-0">
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-wider sm:tracking-widest break-words text-accent uppercase" style={{ textShadow: '0 0 10px color-mix(in srgb, var(--accent) 50%, transparent)' }}>SYS.BudgetGate</h1>
-          <p className="text-xs text-soft font-mono tracking-widest uppercase mt-1">Soroban Resource Monitor_v2.0</p>
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-wider sm:tracking-widest break-words text-accent uppercase" style={{ textShadow: '0 0 10px color-mix(in srgb, var(--accent) 50%, transparent)' }}>Budget Gate</h1>
+          <p className="text-xs text-soft font-mono tracking-widest uppercase mt-1">Soroban resource monitor</p>
         </div>
       </div>
 
@@ -38,6 +39,16 @@ function Header({ onApplySource, recentSources, onRemoveRecent, onClearRecent, r
         </a>
 
         <ThemeSwitch choice={themeChoice} onChoose={onThemeChange} />
+
+        <button
+          type="button"
+          onClick={onShowShortcuts}
+          className="glass-button px-4 py-3 flex items-center justify-center gap-2 whitespace-nowrap"
+          aria-keyshortcuts="?"
+        >
+          <Keyboard className="w-4 h-4" />
+          SHORTCUTS
+        </button>
 
         <SourceForm onApply={onApplySource} recentSources={recentSources} onRemoveRecent={onRemoveRecent} onClearRecent={onClearRecent} refreshing={refreshing} />
       </div>

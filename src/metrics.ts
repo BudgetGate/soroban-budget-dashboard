@@ -44,15 +44,17 @@ function isRepeated(snapshot: Snapshot, name: string): boolean {
 // over all functions when selectedFunction is 'all'. null means unknown: the
 // function is missing from the snapshot or repeated in it, or a value was not
 // reported. A sum is never taken over a partial set of values; repeated entries
-// are each a real measurement, so the sum includes them.
-export function metricValue(snapshot: Snapshot, selectedFunction: string, key: MetricKey): number | null {
+// are each a real measurement, so the sum includes them. `exclude` names functions the reader
+// left out of the sum; if none of the snapshot's functions is left, the value is unknown, not 0.
+export function metricValue(snapshot: Snapshot, selectedFunction: string, key: MetricKey, exclude?: ReadonlySet<string>): number | null {
   if (selectedFunction !== 'all') {
     const fn = uniqueFunction(snapshot, selectedFunction);
     return fn ? valueOf(fn, key) : null;
   }
-  if (snapshot.functions.length === 0) return null;
+  const included = exclude && exclude.size > 0 ? snapshot.functions.filter(fn => !exclude.has(fn.name)) : snapshot.functions;
+  if (included.length === 0) return null;
   let total = 0;
-  for (const fn of snapshot.functions) {
+  for (const fn of included) {
     const value = valueOf(fn, key);
     if (value === null) return null;
     total += value;
@@ -106,7 +108,7 @@ export function memoryRows(snapshots: Snapshot[], selection: string | string[]):
   });
 }
 
-export function toChartPoints(snapshots: Snapshot[], selectedFunction: string): ChartPoint[] {
+export function toChartPoints(snapshots: Snapshot[], selectedFunction: string, exclude?: ReadonlySet<string>): ChartPoint[] {
   return snapshots.map(snapshot => {
     const point: ChartPoint = {
       commit: snapshot.commit_sha.substring(0, 7),
@@ -117,7 +119,7 @@ export function toChartPoints(snapshots: Snapshot[], selectedFunction: string): 
       write_entries: null,
     };
     for (const key of METRIC_KEYS) {
-      point[key] = metricValue(snapshot, selectedFunction, key);
+      point[key] = metricValue(snapshot, selectedFunction, key, exclude);
     }
     return point;
   });

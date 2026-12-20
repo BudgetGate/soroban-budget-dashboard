@@ -77,8 +77,12 @@ describe('theme', () => {
 describe('colours', () => {
   const sources = import.meta.glob(['./**/*.ts', './**/*.tsx', '!./**/*.test.ts', '!./**/*.test.tsx'], { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
 
+  // The tab icon (pageTitle.ts) is a picture of its own on a dark tile of its own: an image behind a
+  // data address cannot read the page's variables, and the tab bar does not follow the page's theme.
+  const drawnImages = ['./pageTitle.ts'];
+
   it('are not written into a component', () => {
-    const found = Object.entries(sources).flatMap(([file, text]) =>
+    const found = Object.entries(sources).filter(([file]) => !drawnImages.includes(file)).flatMap(([file, text]) =>
       text.split('\n').flatMap((line, i) => (/#[0-9a-fA-F]{6}\b|\brgba?\(|\btext-(white|black)\b|\bbg-(white|black)\b/.test(line) ? [`${file}:${i + 1}: ${line.trim()}`] : [])),
     );
     expect(found).toEqual([]);

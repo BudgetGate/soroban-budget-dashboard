@@ -15,6 +15,8 @@ import { formatChange, formatDecimal, METRIC_UNITS, numberFormatter } from '../n
 import type { ShownNumber } from '../numbers';
 import { NumberSettingsContext } from '../numberContext';
 import { Num } from './Num';
+import HelpTip from './HelpTip';
+import { helpFor } from '../metricHelp';
 
 const COLUMNS = METRIC_COLUMNS;
 
@@ -159,9 +161,9 @@ function SummaryTable({
             <th className={th} scope="col">Function</th>
             <th className={th} scope="col">Measured at</th>
             {trendMetric && <th className={`${th} ${trendCell}`} scope="col">Trend, last {TREND_WINDOW}</th>}
-            {COLUMNS.map(c => <th key={c.key} className={`${th} text-right`} scope="col">{c.label}</th>)}
+            {COLUMNS.map(c => <th key={c.key} className={`${th} text-right`} scope="col">{c.label}<HelpTip help={helpFor(c.label)!} /></th>)}
             {showMemory && <th className={`${th} text-right`} scope="col">Memory bytes</th>}
-            <th className={`${th} text-right`} scope="col">Of network cap</th>
+            <th className={`${th} text-right`} scope="col">Of network cap<HelpTip help={helpFor('Of network cap')!} /></th>
           </tr>
         </thead>
         <tbody>
@@ -336,10 +338,12 @@ interface HistoryRowProps {
   // The memory column's format, or null when the table has no memory column.
   memoryFormat: ((value: number) => ShownNumber) | null;
   onOpen: (index: number) => void;
+  // The reader's note on this commit ('' for none).
+  note: string;
 }
 
 // Memoized, so moving the highlight re-renders only the row it leaves and the row it reaches.
-const HistoryRow = memo(function HistoryRow({ row, index, highlighted, pinned, formats, memoryFormat, onOpen }: HistoryRowProps) {
+const HistoryRow = memo(function HistoryRow({ row, index, highlighted, pinned, formats, memoryFormat, onOpen, note }: HistoryRowProps) {
   return (
     <tr
       aria-current={pinned ? 'true' : undefined}
@@ -368,6 +372,7 @@ const HistoryRow = memo(function HistoryRow({ row, index, highlighted, pinned, f
           {row.repeated ? REPEATED_NOTE : NOT_IN_SNAPSHOT}
         </td>
       )}
+      <td className="px-4 py-3 text-xs min-w-48 max-w-80 whitespace-normal break-words text-soft">{note}</td>
     </tr>
   );
 });
@@ -383,10 +388,12 @@ interface FunctionHistoryTableProps {
   onOpen: (index: number) => void;
   // Show a memory column: only when the history has a usable memory value.
   showMemory?: boolean;
+  // The reader's notes by commit (first seven characters).
+  commitNotes?: Record<string, string>;
 }
 
 // Every snapshot's measurement of one function, newest first, so a jump can be traced to its commit.
-function FunctionHistoryTableView({ name, rows, onBack, context, highlightedIndex, pinnedIndex, onOpen, showMemory = false }: FunctionHistoryTableProps) {
+function FunctionHistoryTableView({ name, rows, onBack, context, highlightedIndex, pinnedIndex, onOpen, showMemory = false, commitNotes }: FunctionHistoryTableProps) {
   const newestFirst = [...rows].reverse();
   const formats = useColumnFormats(rows);
   const memoryFormat = useMemoryFormat(rows);
@@ -416,9 +423,10 @@ function FunctionHistoryTableView({ name, rows, onBack, context, highlightedInde
             <tr className="border-b border-accent/20">
               <th className={th} scope="col">Commit</th>
               <th className={th} scope="col">Generated</th>
-              {COLUMNS.map(c => <th key={c.key} className={`${th} text-right`} scope="col">{c.label}</th>)}
+              {COLUMNS.map(c => <th key={c.key} className={`${th} text-right`} scope="col">{c.label}<HelpTip help={helpFor(c.label)!} /></th>)}
               {showMemory && <th className={`${th} text-right`} scope="col">Memory bytes</th>}
-              <th className={`${th} text-right`} scope="col">Of network cap</th>
+              <th className={`${th} text-right`} scope="col">Of network cap<HelpTip help={helpFor('Of network cap')!} /></th>
+              <th className={th} scope="col">Your note</th>
             </tr>
           </thead>
           <tbody>
@@ -434,6 +442,7 @@ function FunctionHistoryTableView({ name, rows, onBack, context, highlightedInde
                   formats={formats}
                   memoryFormat={showMemory ? memoryFormat : null}
                   onOpen={onOpen}
+                  note={commitNotes?.[row.commit] ?? ''}
                 />
               );
             })}
@@ -467,7 +476,7 @@ export function SnapshotDetails({ detail, index, count, onMove, onClose }: Snaps
     <section
       role="dialog"
       aria-labelledby="snapshot-details-title"
-      className="p-6 bg-surface/60 border-t-2 border-white/60"
+      className="p-6 bg-surface/60 border-t-2 border-ink/60"
       onKeyDown={e => {
         if (e.key === 'Escape') {
           e.stopPropagation();

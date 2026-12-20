@@ -65,8 +65,10 @@ function SourceForm({ onApply, recentSources, onRemoveRecent, onClearRecent, ref
     <div ref={containerRef} className="relative w-full md:w-64">
       <div className="flex overflow-hidden glass-input w-full shadow-inner">
         <input
+          id="data-source-url"
           type="text"
-          placeholder="DATASOURCE_URL"
+          placeholder="Data source URL"
+          aria-label="Data source URL"
           role="combobox"
           aria-expanded={recentListOpen}
           aria-controls="recent-data-sources-listbox"
