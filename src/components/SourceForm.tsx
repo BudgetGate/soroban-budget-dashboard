@@ -3,6 +3,8 @@ import type { KeyboardEvent } from 'react';
 import { RefreshCw, X } from 'lucide-react';
 
 interface SourceFormProps {
+  // A source from a shared link, shown as if it had been typed.
+  initialUrl: string;
   onApply: (url: string) => void;
   // Sources that loaded before, newest first; offered as a list when the field has focus.
   recentSources: string[];
@@ -11,8 +13,8 @@ interface SourceFormProps {
 }
 
 // Keeps the URL being typed to itself, so typing re-renders nothing but this form.
-function SourceForm({ onApply, recentSources, onRemoveRecent, onClearRecent }: SourceFormProps) {
-  const [url, setUrl] = useState('');
+function SourceForm({ initialUrl, onApply, recentSources, onRemoveRecent, onClearRecent }: SourceFormProps) {
+  const [url, setUrl] = useState(initialUrl);
   const [recentOpen, setRecentOpen] = useState(false);
   const [activeRecent, setActiveRecent] = useState(-1);
   const containerRef = useRef<HTMLDivElement>(null);

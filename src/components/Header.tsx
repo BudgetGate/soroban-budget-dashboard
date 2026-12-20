@@ -2,13 +2,15 @@ import { Activity, BookOpen } from 'lucide-react';
 import SourceForm from './SourceForm';
 
 interface HeaderProps {
+  // The source a shared link opened with, shown in the URL box.
+  initialUrl: string;
   onApplySource: (url: string) => void;
   recentSources: string[];
   onRemoveRecent: (url: string) => void;
   onClearRecent: () => void;
 }
 
-function Header({ onApplySource, recentSources, onRemoveRecent, onClearRecent }: HeaderProps) {
+function Header({ initialUrl, onApplySource, recentSources, onRemoveRecent, onClearRecent }: HeaderProps) {
   return (
     <header className="mb-10 flex flex-col md:flex-row items-start md:items-center justify-between pb-6 gap-6 glass-panel p-6 relative">
       <div className="flex items-center gap-4 relative z-10 min-w-0 max-w-full md:shrink-0">
@@ -32,7 +34,7 @@ function Header({ onApplySource, recentSources, onRemoveRecent, onClearRecent }:
           READ DOCS
         </a>
 
-        <SourceForm onApply={onApplySource} recentSources={recentSources} onRemoveRecent={onRemoveRecent} onClearRecent={onClearRecent} />
+        <SourceForm initialUrl={initialUrl} onApply={onApplySource} recentSources={recentSources} onRemoveRecent={onRemoveRecent} onClearRecent={onClearRecent} />
       </div>
     </header>
   );

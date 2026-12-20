@@ -1,11 +1,9 @@
 import { memo } from 'react';
 import { LineChart, Line, Brush, ResponsiveContainer, XAxis } from 'recharts';
-import type { ChartPoint } from '../metrics';
+import { recentRange } from '../metrics';
+import type { ChartPoint, IndexRange } from '../metrics';
 
-export interface IndexRange {
-  startIndex: number;
-  endIndex: number;
-}
+export type { IndexRange } from '../metrics';
 
 interface HistoryRangeProps {
   data: ChartPoint[];
@@ -13,14 +11,42 @@ interface HistoryRangeProps {
   onChange: (range: IndexRange | null) => void;
 }
 
+const PRESETS: { label: string; count: number | null }[] = [
+  { label: 'Last 20', count: 20 },
+  { label: 'Last 50', count: 50 },
+  { label: 'All', count: null },
+];
+
 // Chooses the section of the history the charts show. The handles are sliders: drag them,
 // or focus one and use the arrow keys; drag the band between them to move the section.
+// The presets jump to the last 20 or 50 snapshots, or back to the whole history.
 function HistoryRange({ data, range, onChange }: HistoryRangeProps) {
   const whole = range.startIndex === 0 && range.endIndex === data.length - 1;
   const count = range.endIndex - range.startIndex + 1;
 
   return (
     <section className="p-6 border-b border-[#00ff9d]/20" aria-label="History range">
+      <div className="flex flex-wrap items-center gap-2 mb-3" role="group" aria-label="Chart range presets">
+        <span className="text-xs text-[#00ff9d] font-bold uppercase tracking-widest">Range:</span>
+        {PRESETS.map(preset => {
+          const target = recentRange(data.length, preset.count);
+          const active = preset.count === null
+            ? whole
+            : target !== null && range.startIndex === target.startIndex && range.endIndex === target.endIndex;
+          return (
+            <button
+              key={preset.label}
+              type="button"
+              aria-pressed={active}
+              disabled={preset.count !== null && target === null}
+              onClick={() => onChange(target)}
+              className={`glass-button px-3 py-1 text-xs uppercase disabled:opacity-40 disabled:cursor-not-allowed ${active ? 'bg-[#00ff9d]/20 underline' : ''}`}
+            >
+              {preset.label}
+            </button>
+          );
+        })}
+      </div>
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3">
         <p className="text-xs text-[#00ff9d] uppercase" role="status" aria-label="Visible range">
           {whole

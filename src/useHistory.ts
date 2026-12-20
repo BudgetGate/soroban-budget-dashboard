@@ -27,12 +27,12 @@ function failedState(error: unknown): HistoryState {
   return { status: 'failed', error: error instanceof Error ? error : new Error(String(error)) };
 }
 
-// Loads the history of a source: '' is the sample data, shown first. load() with the same source
-// reloads it.
-export function useHistory(): { source: string; state: HistoryState; load: (source: string) => void } {
+// Loads the history of a source: '' is the sample data. The first source can come from a shared
+// link; load() with the same source reloads it.
+export function useHistory(initialSource = ''): { source: string; state: HistoryState; load: (source: string) => void } {
   // Every load is a new object, and a result counts only for the load it belongs to, so an old
   // answer can never be shown for a newer request.
-  const [request, setRequest] = useState({ source: '' });
+  const [request, setRequest] = useState({ source: initialSource });
   const [result, setResult] = useState<{ request: object; state: HistoryState } | null>(null);
 
   useEffect(() => {

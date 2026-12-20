@@ -77,7 +77,7 @@ function TrendAlerts({ trends, capRuleApplies, snapshotCount, onSelect }: TrendA
                 className="text-[#ff0080] font-bold hover:underline mb-1"
                 aria-label={`Show history of ${t.name}`}
               >
-                ▲ {t.name}
+                <span aria-hidden="true">▲</span> {t.name}
               </button>
               {t.kind === 'cap' ? <CapLine trend={t} /> : <CreepLine trend={t} />}
             </li>

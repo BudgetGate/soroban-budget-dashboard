@@ -381,6 +381,19 @@ export function groupFunctionSummaries(
   return { groups, ungrouped: [...ungrouped].sort(byFunctionName) };
 }
 
+// A section of a history, as indexes into its snapshots.
+export interface IndexRange {
+  startIndex: number;
+  endIndex: number;
+}
+
+// The last `count` snapshots of a history, for the chart range presets. null means the whole
+// history, including when it has no more snapshots than `count`.
+export function recentRange(total: number, count: number | null): IndexRange | null {
+  if (count === null || count <= 0 || total <= count) return null;
+  return { startIndex: total - count, endIndex: total - 1 };
+}
+
 // Chart rows keyed by series: `commit` is the x-axis label, every other key one series.
 export type SeriesRow = { commit: string; [series: string]: string | number | null };
 
@@ -399,6 +412,61 @@ export function comparisonRows(snapshots: Snapshot[], names: string[], key: Metr
     const row: SeriesRow = { commit: snapshot.commit_sha.substring(0, 7) };
     for (const name of names) row[functionKey(name)] = metricValue(snapshot, name, key);
     return row;
+  });
+}
+
+// How a function appears between two snapshots: in both, or only in the newer or older one.
+export type ComparePresence = 'both' | 'added' | 'removed';
+
+export interface ComparedMetric {
+  from: number | null;
+  to: number | null;
+  // null unless both sides are known.
+  delta: number | null;
+  // null unless both sides are known and the earlier value is not 0.
+  pctChange: number | null;
+}
+
+export interface FunctionComparison {
+  name: string;
+  presence: ComparePresence;
+  // The name appears more than once in that snapshot, so neither entry is the function's value.
+  fromRepeated: boolean;
+  toRepeated: boolean;
+  metrics: Record<MetricKey, ComparedMetric>;
+}
+
+// Every function in either snapshot, with each metric's value in both and the change between them.
+// A missing or repeated entry, or an unreported metric, stays null and yields no change.
+export function compareSnapshots(from: Snapshot, to: Snapshot): FunctionComparison[] {
+  const names = new Set<string>();
+  for (const snapshot of [from, to]) {
+    for (const fn of snapshot.functions) names.add(fn.name);
+  }
+  return [...names].sort(compareFunctionNames).map(name => {
+    const fromFn = uniqueFunction(from, name);
+    const toFn = uniqueFunction(to, name);
+    const inFrom = from.functions.some(fn => fn.name === name);
+    const inTo = to.functions.some(fn => fn.name === name);
+    const metrics = {} as Record<MetricKey, ComparedMetric>;
+    for (const key of METRIC_KEYS) {
+      const before = fromFn ? valueOf(fromFn, key) : null;
+      const after = toFn ? valueOf(toFn, key) : null;
+      const delta = before !== null && after !== null ? after - before : null;
+      metrics[key] = {
+        from: before,
+        to: after,
+        delta,
+        pctChange: before !== null && after !== null && before !== 0 ? ((after - before) / before) * 100 : null,
+      };
+    }
+    return {
+      name,
+      presence: !inFrom ? 'added' : !inTo ? 'removed' : 'both',
+      fromRepeated: isRepeated(from, name),
+      toRepeated: isRepeated(to, name),
+      metrics,
+    };
   });
 }
 
