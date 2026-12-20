@@ -7,6 +7,12 @@ import type { FunctionRow, MetricKey } from './metrics';
 export const CAP_WARNING_PCT = 80;
 export const CAP_WINDOW = 5;
 export const CAP_HORIZON_COMMITS = 10;
+
+// The warning level used by the trend alerts: at or above the cap warning percentage.
+export type CapWarningLevel = 'ok' | 'warning';
+export function capWarningLevel(pct: number): CapWarningLevel {
+  return pct >= CAP_WARNING_PCT ? 'warning' : 'ok';
+}
 export const CREEP_RISES = 3;
 export const CREEP_TOTAL_PCT = 10;
 

@@ -2,6 +2,7 @@ import { Download } from 'lucide-react';
 import type { SnapshotHistory } from '../api';
 import { historyFileName, historyFileText } from '../historyFile';
 import type { Selection } from '../historyFile';
+import { useI18n } from '../i18n';
 
 function saveFile(name: string, text: string) {
   const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
@@ -22,6 +23,7 @@ interface DownloadHistoryProps {
 
 // Saves the loaded history, or the part of it in the charts, as a file the dashboard can load.
 function DownloadHistory({ history, source, selection }: DownloadHistoryProps) {
+  const { t } = useI18n();
   const total = history.snapshots.length;
   const count = selection.endIndex - selection.startIndex + 1;
   const whole = selection.functions.length === 0 && count === total;
@@ -29,29 +31,26 @@ function DownloadHistory({ history, source, selection }: DownloadHistoryProps) {
     saveFile(historyFileName(source, part !== undefined, new Date()), historyFileText(history, !source, part));
 
   return (
-    <div role="group" aria-label="Download" className="px-6 py-4 border-b border-[#00ff9d]/20 flex flex-wrap items-center gap-3 text-xs">
+    <div role="group" aria-label={t('download.aria')} className="px-6 py-4 border-b border-[#00ff9d]/20 flex flex-wrap items-center gap-3 text-xs">
       <span className="text-[#00ff9d] font-bold uppercase tracking-widest flex items-center gap-2">
         <Download className="w-4 h-4" />
-        DOWNLOAD:
+        {t('download.label')}
       </span>
-      <button type="button" onClick={() => save()} className="glass-button px-3 py-1">Whole history</button>
+      <button type="button" onClick={() => save()} className="glass-button px-3 py-1">{t('download.whole')}</button>
       <button
         type="button"
         onClick={() => save(selection)}
         disabled={whole}
         className="glass-button px-3 py-1 disabled:opacity-40 disabled:cursor-not-allowed"
       >
-        Only what is shown
+        {t('download.shown')}
       </button>
       <p className="w-full text-[10px] text-[#00ff9d]/60 uppercase">
-        {whole ? (
-          'The whole history is shown. Choose functions or a range to save only a part.'
-        ) : (
-          <>
-            Shown: {count} of {total} snapshots,{' '}
-            {selection.functions.length > 0 ? <span className="normal-case">{selection.functions.join(', ')}</span> : 'all functions'}. The file says it is a part.
-          </>
-        )}
+        {whole ? t('download.wholeNote') : t('download.shownNote', {
+          count,
+          total,
+          functions: selection.functions.length > 0 ? selection.functions.join(', ') : t('download.allFunctions'),
+        })}
       </p>
     </div>
   );

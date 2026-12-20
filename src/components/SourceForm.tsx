@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import { RefreshCw, X } from 'lucide-react';
+import { useI18n } from '../i18n';
 
 interface SourceFormProps {
   onApply: (url: string) => void;
@@ -14,6 +15,7 @@ interface SourceFormProps {
 
 // Keeps the URL being typed to itself, so typing re-renders nothing but this form.
 function SourceForm({ onApply, recentSources, onRemoveRecent, onClearRecent, refreshing }: SourceFormProps) {
+  const { t } = useI18n();
   const [url, setUrl] = useState('');
   const [recentOpen, setRecentOpen] = useState(false);
   const [activeRecent, setActiveRecent] = useState(-1);
@@ -67,8 +69,8 @@ function SourceForm({ onApply, recentSources, onRemoveRecent, onClearRecent, ref
         <input
           id="data-source-url"
           type="text"
-          placeholder="Data source URL"
-          aria-label="Data source URL"
+          placeholder={t('source.placeholder')}
+          aria-label={t('source.placeholder')}
           role="combobox"
           aria-expanded={recentListOpen}
           aria-controls="recent-data-sources-listbox"
@@ -93,19 +95,19 @@ function SourceForm({ onApply, recentSources, onRemoveRecent, onClearRecent, ref
         <button
           onClick={() => onApply(url)}
           className="glass-button px-4 py-3 flex items-center justify-center font-medium border-l border-[#00ff9d]/40"
-          aria-label="Refresh Data"
+          aria-label={t('source.refresh')}
         >
           <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />
         </button>
       </div>
       {/* Out of the flow, so the page does not move when a refresh starts or ends. */}
-      <p role="status" aria-label="Refresh" className="absolute right-0 top-full mt-1 text-[10px] uppercase text-[#00ff9d]/70">
-        {refreshing && 'Refreshing...'}
+      <p role="status" aria-label={t('source.refreshStatus')} className="absolute right-0 top-full mt-1 text-[10px] uppercase text-[#00ff9d]/70">
+        {refreshing && t('source.refreshing')}
       </p>
       {recentListOpen && (
         <div className="absolute left-0 right-0 mt-2 z-50 border border-[#00ff9d]/40 p-2 font-mono shadow-[0_0_20px_rgba(0,255,157,0.15)]" style={{ backgroundColor: '#030303' }}>
           <div className="flex items-center justify-between gap-2 px-2 py-1">
-            <p id="recent-sources-heading" className="text-[10px] uppercase tracking-widest text-[#00ff9d]/70">Recent data sources</p>
+            <p id="recent-sources-heading" className="text-[10px] uppercase tracking-widest text-[#00ff9d]/70">{t('source.recent')}</p>
             <button
               type="button"
               onClick={() => {
@@ -115,7 +117,7 @@ function SourceForm({ onApply, recentSources, onRemoveRecent, onClearRecent, ref
               onMouseDown={(event) => event.preventDefault()}
               className="text-[10px] uppercase tracking-widest text-[#ff0080] hover:underline"
             >
-              Clear all
+              {t('source.clearAll')}
             </button>
           </div>
           <ul
@@ -141,7 +143,7 @@ function SourceForm({ onApply, recentSources, onRemoveRecent, onClearRecent, ref
                 </button>
                 <button
                   type="button"
-                  aria-label={`Remove ${item}`}
+                  aria-label={t('source.remove', { item })}
                   onClick={() => {
                     onRemoveRecent(item);
                     setActiveRecent(-1);
@@ -155,7 +157,7 @@ function SourceForm({ onApply, recentSources, onRemoveRecent, onClearRecent, ref
             ))}
           </ul>
           <p id="recent-sources-note" className="text-[10px] text-[#00ff9d]/50 px-2 pt-2 border-t border-[#00ff9d]/10 leading-relaxed">
-            Stored only in this browser. Sources with a user name, password or token-like query are not saved.
+            {t('source.note')}
           </p>
         </div>
       )}

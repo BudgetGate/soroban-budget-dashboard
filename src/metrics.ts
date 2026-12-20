@@ -415,6 +415,37 @@ export function functionSummaries(snapshots: Snapshot[], base: ChangeBase = PREV
   });
 }
 
+export interface NetworkCapEntry {
+  name: string;
+  pct: number;
+  // Percentage points left before 100%; never below zero.
+  room: number;
+}
+
+export interface NetworkCapRanking {
+  ranked: NetworkCapEntry[];
+  // Functions whose latest measurement has no recorded share (null in old snapshots).
+  unrecorded: string[];
+}
+
+// Orders functions by their latest recorded share of the network cap, highest first.
+// Missing shares stay apart and are never treated as 0%.
+export function networkCapRanking(summaries: FunctionSummary[]): NetworkCapRanking {
+  const ranked: NetworkCapEntry[] = [];
+  const unrecorded: string[] = [];
+  for (const summary of summaries) {
+    const pct = summary.latest.present ? summary.latest.pctOfNetworkCap : null;
+    if (pct === null) {
+      unrecorded.push(summary.name);
+      continue;
+    }
+    ranked.push({ name: summary.name, pct, room: Math.max(0, 100 - pct) });
+  }
+  ranked.sort((a, b) => b.pct - a.pct || compareFunctionNames(a.name, b.name));
+  unrecorded.sort(compareFunctionNames);
+  return { ranked, unrecorded };
+}
+
 export type MoverPeriod = 'last' | 'last10' | 'all';
 
 export interface FunctionMover {

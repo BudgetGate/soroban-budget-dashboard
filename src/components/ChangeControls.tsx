@@ -1,6 +1,7 @@
 import { CHANGE_MODES } from '../changeFormat';
 import type { ChangeMode } from '../changeFormat';
 import type { ChangeBase } from '../metrics';
+import { useI18n } from '../i18n';
 
 interface ChangeControlsProps {
   mode: ChangeMode;
@@ -17,12 +18,13 @@ function baseValue(base: ChangeBase): string {
 
 // How the tables write a change, and what it is measured against.
 function ChangeControls({ mode, onModeChange, base, onBaseChange, commits }: ChangeControlsProps) {
+  const { t } = useI18n();
   const onBase = (value: string) =>
     onBaseChange(value.startsWith('commit:') ? { kind: 'commit', commit: value.slice('commit:'.length) } : value === 'first' ? { kind: 'first' } : { kind: 'previous' });
   return (
     <div className="px-6 pt-6 flex flex-col md:flex-row md:items-end gap-4 text-xs">
-      <div role="group" aria-label="Show changes as" className="flex items-center gap-2 flex-wrap">
-        <span className="text-[#00ff9d] font-bold uppercase tracking-widest">Changes:</span>
+      <div role="group" aria-label={t('change.aria')} className="flex items-center gap-2 flex-wrap">
+        <span className="text-[#00ff9d] font-bold uppercase tracking-widest">{t('change.changes')}</span>
         {CHANGE_MODES.map(m => (
           <button
             key={m.value}
@@ -36,15 +38,15 @@ function ChangeControls({ mode, onModeChange, base, onBaseChange, commits }: Cha
         ))}
       </div>
       <label className="text-[#00ff9d] font-bold uppercase tracking-widest">
-        Compared with
+        {t('change.comparedWith')}
         <select
           className="glass-input px-3 py-2 ml-2 normal-case font-normal"
           value={baseValue(base)}
           onChange={event => onBase(event.target.value)}
         >
-          <option value="previous">The previous snapshot</option>
-          <option value="first">The first snapshot</option>
-          <optgroup label="A chosen commit">
+          <option value="previous">{t('change.previous')}</option>
+          <option value="first">{t('change.first')}</option>
+          <optgroup label={t('change.chosen')}>
             {commits.map(c => <option key={c} value={`commit:${c}`}>{c}</option>)}
           </optgroup>
         </select>

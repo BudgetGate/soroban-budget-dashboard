@@ -1,7 +1,7 @@
 import { useState, useMemo, useCallback, useContext, useRef } from 'react';
 import { ChevronDown, Zap, Clock, FlaskConical, ScanSearch } from 'lucide-react';
 import type { SnapshotHistory } from '../api';
-import { comparisonRows, functionHistory, functionKey, functionSummaries, detectRegressions, hasUsableMemory, largestRegression, METRIC_LABELS, MAX_COMPARED, MEMORY_KEY, memoryRows, METRIC_KEYS, snapshotDetail, snapshotNetwork, summarizeNetworks, toChartPoints, toRelativePoints, withRegressionMarks } from '../metrics';
+import { comparisonRows, functionHistory, functionKey, functionSummaries, detectRegressions, hasUsableMemory, largestRegression, MAX_COMPARED, MEMORY_KEY, memoryRows, METRIC_KEYS, snapshotDetail, snapshotNetwork, summarizeNetworks, toChartPoints, toRelativePoints, withRegressionMarks } from '../metrics';
 import type { ChartPoint, MetricKey } from '../metrics';
 import Header from '../components/Header';
 import DownloadHistory from '../components/DownloadHistory';
@@ -56,31 +56,21 @@ import type { FetchInfo, HistoryState } from '../useHistory';
 import type { MetricSeries } from '../components/MetricChart';
 import type { ExportContext } from '../tableExport';
 import AxisModeSwitch from '../components/AxisModeSwitch';
+import LimitRanking from '../components/LimitRanking';
+import { useI18n } from '../i18n';
+import type { Translate } from '../i18n';
 import { DEFAULT_AXIS_MODE, loadAxisModes, saveAxisModes } from '../axis';
 import type { AxisMode, AxisModes } from '../axis';
 
-// Defined once so the charts' props stay identical between renders (see MetricChart).
-const CPU_SERIES: MetricSeries[] = [{ key: 'cpu_instructions', name: 'CPU instructions', color: '#00ff9d' }];
-const BYTES_SERIES: MetricSeries[] = [
-  { key: 'read_bytes', name: 'Read bytes', color: '#00ff9d' },
-  { key: 'write_bytes', name: 'Write bytes', color: '#ff0080', dash: '6 4' },
-];
-const ENTRIES_SERIES: MetricSeries[] = [
-  { key: 'read_entries', name: 'All entries', color: '#00ff9d' },
-  { key: 'write_entries', name: 'Read-write entries', color: '#ff0080', dash: '6 4' },
-];
-
 const MEMORY_SERIES: MetricSeries[] = [{ key: MEMORY_KEY, name: 'MEMORY_BYTES', color: '#00b3ff' }];
-// Shown with the memory chart: where the values come from and what is left out.
-const MEMORY_NOTE = 'Memory is shown because this history has memory values. Current RPCs do not report memory, so snapshots measured with them are gaps. 0 is treated as not reported: old core wrote it when no value came. Memory is not part of the regression card or alerts, as core does not compare it.';
 
 // Comparing functions, or splitting the total by function, gives each metric its own chart.
 const COMPARE_METRICS: { key: MetricKey; title: string; unit: string }[] = [
-  { key: 'cpu_instructions', title: 'CPU instructions', unit: 'instructions' },
-  { key: 'read_bytes', title: 'Read bytes', unit: 'bytes' },
-  { key: 'write_bytes', title: 'Write bytes', unit: 'bytes' },
-  { key: 'read_entries', title: 'All footprint entries', unit: 'entries' },
-  { key: 'write_entries', title: 'Read-write footprint entries', unit: 'entries' },
+  { key: 'cpu_instructions', title: 'metric.cpu_instructions', unit: 'unit.instructions' },
+  { key: 'read_bytes', title: 'metric.read_bytes', unit: 'unit.bytes' },
+  { key: 'write_bytes', title: 'metric.write_bytes', unit: 'unit.bytes' },
+  { key: 'read_entries', title: 'dashboard.entriesAll', unit: 'unit.entries' },
+  { key: 'write_entries', title: 'dashboard.entriesReadWrite', unit: 'unit.entries' },
 ];
 // One color and one dash pattern per compared function (MAX_COMPARED of each), so lines differ without color.
 const COMPARE_COLORS = ['#00ff9d', '#ff0080', '#00b3ff', '#ffd400', '#b266ff'];
@@ -90,14 +80,18 @@ const TOTAL_CHART_IDS = ['cpu_instructions', 'bytes', 'entries'];
 const COMPARE_CHART_IDS: string[] = COMPARE_METRICS.map(m => m.key);
 const ALL_CHART_IDS = [...new Set([...TOTAL_CHART_IDS, ...COMPARE_CHART_IDS])];
 
-const announced = new Intl.NumberFormat('en-US');
-
 // Read once to screen readers when a commit is chosen; unknown values are said as such, never as 0.
-function announcement(point: ChartPoint): string {
-  const say = (value: number | null) => (value === null ? 'not reported' : announced.format(value));
-  return `Commit ${point.commit || 'not recorded'} selected. CPU instructions ${say(point.cpu_instructions)}; `
-    + `read bytes ${say(point.read_bytes)}; write bytes ${say(point.write_bytes)}; `
-    + `all entries ${say(point.read_entries)}; read-write entries ${say(point.write_entries)}.`;
+function announcement(point: ChartPoint, t: Translate, language: string): string {
+  const announced = new Intl.NumberFormat(language);
+  const say = (value: number | null) => (value === null ? t('common.notRecorded') : announced.format(value));
+  return t('dashboard.announcement', {
+    commit: point.commit || t('common.notRecorded'),
+    cpu: say(point.cpu_instructions),
+    readBytes: say(point.read_bytes),
+    writeBytes: say(point.write_bytes),
+    allEntries: say(point.read_entries),
+    writeEntries: say(point.write_entries),
+  });
 }
 
 interface HistoryViewProps {
@@ -131,6 +125,7 @@ interface HistoryViewProps {
 
 // The loaded history, which has at least one snapshot.
 function HistoryView({ history, fetchInfo, selection: requestedSelection, onSelectionChange, range, onRangeChange, relative, onRelativeChange, markers, onMarkersChange, timeAxis, onTimeAxisChange, axisModes, onAxisModesChange, sourceKey, selectedNetwork, onSelectNetwork, source }: HistoryViewProps) {
+  const { t, language } = useI18n();
   // Only recorded networks are offered: a snapshot without one (written before core recorded it)
   // does not split the history, and with two or more networks it is hidden, since it cannot be placed.
   const recorded = useMemo(() => history.snapshots.filter(s => s.network), [history.snapshots]);
@@ -259,8 +254,8 @@ function HistoryView({ history, fetchInfo, selection: requestedSelection, onSele
     const worst = largestRegression(snapshots);
     if (!worst) return undefined;
     const text = formatChange(worst.metric, { delta: worst.after - worst.before, pct: worst.pct, base: worst.before }, 'both');
-    return `Largest rise: ${worst.name}, ${METRIC_LABELS[worst.metric]} ${text}`;
-  }, [snapshots]);
+    return t('dashboard.largestRise', { name: worst.name, metric: t(`metric.${worst.metric}`), change: text });
+  }, [snapshots, t]);
 
   // Snapshot indexes into the whole history: the commit under the pointer on any chart, and the
   // one chosen for comparison, which stays marked and opens its details until it is released.
@@ -318,6 +313,16 @@ function HistoryView({ history, fetchInfo, selection: requestedSelection, onSele
   const pinnedPoint = pinnedIndex !== null && selectedFunction !== null
     ? toChartPoints([snapshots[pinnedIndex]], selectedFunction)[0]
     : null;
+  // Built with the current language so chart legends and tooltips follow it.
+  const cpuSeries = useMemo<MetricSeries[]>(() => [{ key: 'cpu_instructions', name: t('metric.cpu_instructions'), color: '#00ff9d' }], [t]);
+  const bytesSeries = useMemo<MetricSeries[]>(() => [
+    { key: 'read_bytes', name: t('metric.read_bytes'), color: '#00ff9d' },
+    { key: 'write_bytes', name: t('metric.write_bytes'), color: '#ff0080', dash: '6 4' },
+  ], [t]);
+  const entriesSeries = useMemo<MetricSeries[]>(() => [
+    { key: 'read_entries', name: t('metric.read_entries'), color: '#00ff9d' },
+    { key: 'write_entries', name: t('metric.write_entries'), color: '#ff0080', dash: '6 4' },
+  ], [t]);
 
   const onSelect = useCallback((name: string) => onSelectionChange(name === 'all' ? [] : [name]), [onSelectionChange]);
   const showAllFunctions = useCallback(() => onSelectionChange([]), [onSelectionChange]);
@@ -351,19 +356,17 @@ function HistoryView({ history, fetchInfo, selection: requestedSelection, onSele
   const invented = source ? notMeasured(history) : 'sample';
 
   return (
-    <NumberSettingsContext.Provider value={numberSettings}>
+    <NumberSettingsContext.Provider value={{ ...numberSettings, locale: language }}>
     <div className="animate-in fade-in slide-in-from-bottom-4 duration-700 ease-out fill-mode-both" onCopy={copyExactNumbers}>
       <PrintSummary source={source} latestSnapshot={snapshots[snapshots.length - 1]} />
 
       {invented && (
-        <div role="note" aria-label={invented === 'sample' ? 'Sample data' : 'Generated data'} className="glass-panel p-6 mb-8 border border-[#ff0080] bg-[#ff0080]/5 flex items-start gap-4">
+        <div role="note" aria-label={invented === 'sample' ? t('dashboard.sampleData') : t('dashboard.generatedData')} className="glass-panel p-6 mb-8 border border-[#ff0080] bg-[#ff0080]/5 flex items-start gap-4">
           <FlaskConical className="w-6 h-6 text-[#ff0080] shrink-0" />
           <div>
-            <h2 className="text-sm font-bold text-[#ff0080] tracking-widest uppercase mb-1">{invented === 'sample' ? 'Sample data' : 'Generated data'}</h2>
+            <h2 className="text-sm font-bold text-[#ff0080] tracking-widest uppercase mb-1">{invented === 'sample' ? t('dashboard.sampleData') : t('dashboard.generatedData')}</h2>
             <p className="text-xs text-[#00ff9d]/80 leading-relaxed">
-              {invented === 'sample'
-                ? 'These numbers are built-in examples, not measurements of any contract. Enter a data source URL above to load real snapshots.'
-                : 'These numbers were made by the test data generator. They are not measurements of any contract.'}
+              {invented === 'sample' ? t('dashboard.sampleNote') : t('dashboard.generatedNote')}
             </p>
           </div>
         </div>
@@ -372,12 +375,12 @@ function HistoryView({ history, fetchInfo, selection: requestedSelection, onSele
       {snapshots.length === 1 && <SingleSnapshotGuide snapshot={snapshots[0]} />}
 
       {fetchInfo && (
-        <p role="status" aria-label="Fetch time" className="text-[10px] text-[#00ff9d]/60 uppercase mb-4 flex items-center gap-2">
+        <p role="status" aria-label={t('dashboard.fetchTime')} className="text-[10px] text-[#00ff9d]/60 uppercase mb-4 flex items-center gap-2">
           <Clock className="w-3 h-3 shrink-0" />
           <span>
-            Fetched from GitHub at <Time value={fetchInfo.fetchedAt} />.
+            {t('dashboard.fetchedAt')} <Time value={fetchInfo.fetchedAt} />.
             {fetchInfo.freshUntil > fetchInfo.fetchedAt && (
-              <> Refreshing before <Time value={fetchInfo.freshUntil} /> reuses this copy, which GitHub marks as fresh until then.</>
+              <> {t('dashboard.refreshingBefore')} <Time value={fetchInfo.freshUntil} /> {t('dashboard.reuseCopy')}</>
             )}
           </span>
         </p>
@@ -397,6 +400,8 @@ function HistoryView({ history, fetchInfo, selection: requestedSelection, onSele
 
       <TrendAlerts key={sourceKey} trends={trends} capRuleApplies={capRuleUsable} snapshotCount={snapshots.length} onSelect={onSelect} sourceKey={sourceKey} />
 
+      <LimitRanking summaries={summaries} onSelect={onSelect} />
+
       <TopMovers snapshots={snapshots} onSelect={onSelect} />
 
       <FunctionChanges snapshots={snapshots} onSelect={onSelect} />
@@ -410,22 +415,24 @@ function HistoryView({ history, fetchInfo, selection: requestedSelection, onSele
           <div>
             <h2 className="text-lg font-bold text-[#00ff9d] flex items-center gap-2 uppercase tracking-widest">
               <Zap className="w-5 h-5" />
-              Resource use
+              {t('dashboard.resourceUse')}
             </h2>
             <p className="text-[#00ff9d]/60 text-xs mt-2 uppercase">
               {selectedFunction === 'all'
-                ? `All functions together${excluded.size > 0 && !stacked ? ` (${allFunctions.length - excluded.size} of ${allFunctions.length} functions included)` : ''}`
+                ? `${t('dashboard.allFunctions')}${excluded.size > 0 && !stacked ? ` ${t('dashboard.included', { shown: allFunctions.length - excluded.size, total: allFunctions.length })}` : ''}`
                 : selectedFunction === null
-                  ? <>Comparing: <span className="normal-case">{selection.join(', ')}</span></>
-                  : <>Function: <span className="normal-case">{selectedFunction}</span></>}
+                  ? <>{t('dashboard.comparing')} <span className="normal-case">{selection.join(', ')}</span></>
+                  : <>{t('dashboard.function')} <span className="normal-case">{selectedFunction}</span></>}
             </p>
             {droppedSelection.length > 0 && (
               <p role="status" className="text-[#ff0080] text-xs mt-2 uppercase">
-                {droppedSelection.length === 1 ? `Function "${droppedSelection[0]}" is` : `Functions ${droppedSelection.map(n => `"${n}"`).join(', ')} are`} not present on {activeNetwork}; {selection.length === 0 ? 'showing all functions.' : 'left out of the comparison.'}
+                {droppedSelection.length === 1
+                  ? t('dashboard.droppedOne', { name: droppedSelection[0], network: activeNetwork, result: selection.length === 0 ? t('dashboard.showingAll') : t('dashboard.leftOut') })
+                  : t('dashboard.droppedMany', { names: droppedSelection.map(n => `"${n}"`).join(', '), network: activeNetwork, result: selection.length === 0 ? t('dashboard.showingAll') : t('dashboard.leftOut') })}
               </p>
             )}
             <a href={CHART_GUIDE_URL} target="_blank" rel="noopener noreferrer" className="inline-block mt-2 text-xs text-[#00ff9d] underline hover:text-white">
-              How to read these charts
+              {t('dashboard.howToRead')}
             </a>
           </div>
 
@@ -433,7 +440,7 @@ function HistoryView({ history, fetchInfo, selection: requestedSelection, onSele
           {networkGroups.length > 1 && (
             <div className="flex flex-col gap-1">
               <div className="flex items-center gap-3">
-                <label htmlFor="network-select" className="text-xs text-[#00ff9d] font-bold uppercase tracking-widest">NETWORK:</label>
+                <label htmlFor="network-select" className="text-xs text-[#00ff9d] font-bold uppercase tracking-widest">{t('dashboard.network')}</label>
                 <div className="relative w-full sm:w-72">
                   <select
                     id="network-select"
@@ -443,11 +450,11 @@ function HistoryView({ history, fetchInfo, selection: requestedSelection, onSele
                   >
                     {networkGroups.map(g => {
                       const formatted = formatTime(g.lastGeneratedAt, timeSettings, now);
-                      const lastTime = formatted.iso ? formatted.text : 'unknown';
-                      const snapWord = g.count === 1 ? 'snapshot' : 'snapshots';
+                      const lastTime = formatted.iso ? formatted.text : t('common.unknown');
+                      const snapWord = g.count === 1 ? t('dashboard.snapshotOne') : t('dashboard.snapshotOther');
                       return (
                         <option key={g.network} value={g.network} className="bg-[#030303]">
-                          {g.network} ({g.count} {snapWord}, last {lastTime})
+                          {t('dashboard.networkOption', { network: g.network, count: g.count, snapWord, last: lastTime })}
                         </option>
                       );
                     })}
@@ -457,7 +464,7 @@ function HistoryView({ history, fetchInfo, selection: requestedSelection, onSele
               </div>
               {omittedCount > 0 && (
                 <p className="text-[10px] text-[#00ff9d]/60 uppercase">
-                  {omittedCount} {omittedCount === 1 ? 'snapshot' : 'snapshots'} on other networks hidden.
+                  {omittedCount === 1 ? t('dashboard.hiddenOne', { count: omittedCount }) : t('dashboard.hiddenMany', { count: omittedCount })}
                 </p>
               )}
             </div>
@@ -467,7 +474,7 @@ function HistoryView({ history, fetchInfo, selection: requestedSelection, onSele
             onClick={() => openSnapshot(snapshots.length - 1)}
             className="glass-button px-3 py-2 flex items-center gap-2 text-xs whitespace-nowrap"
           >
-            <ScanSearch className="w-4 h-4" /> Snapshot details
+            <ScanSearch className="w-4 h-4" /> {t('dashboard.snapshotDetails')}
           </button>
           <FunctionPicker
             summaries={summaries}
@@ -481,8 +488,8 @@ function HistoryView({ history, fetchInfo, selection: requestedSelection, onSele
 
         {allFunctions.length > 1 && (
           <fieldset className="px-6 py-4 border-b border-[#00ff9d]/20 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
-            <legend className="sr-only">Compare functions</legend>
-            <span aria-hidden="true" className="text-[#00ff9d] font-bold uppercase tracking-widest">Compare up to {MAX_COMPARED} functions:</span>
+            <legend className="sr-only">{t('dashboard.compareFunctions')}</legend>
+            <span aria-hidden="true" className="text-[#00ff9d] font-bold uppercase tracking-widest">{t('dashboard.compareUpTo', { count: MAX_COMPARED })}</span>
             {allFunctions.map(name => (
               <label key={name} className="flex items-center gap-2 text-[#00ff9d]/80 cursor-pointer">
                 <input
@@ -500,12 +507,12 @@ function HistoryView({ history, fetchInfo, selection: requestedSelection, onSele
 
         {selectedFunction === 'all' && (
           <div className="px-6 py-4 border-b border-[#00ff9d]/20 flex flex-wrap items-center gap-3 text-xs">
-            <span data-print="hide" className="text-[#00ff9d] font-bold uppercase tracking-widest">VIEW:</span>
-            <button type="button" aria-pressed={!byFunction} onClick={() => setByFunction(false)} className={`glass-button px-3 py-1 ${byFunction ? 'opacity-60' : ''}`}>Total</button>
-            <button type="button" aria-pressed={byFunction} onClick={() => setByFunction(true)} className={`glass-button px-3 py-1 ${byFunction ? '' : 'opacity-60'}`}>By function</button>
+            <span data-print="hide" className="text-[#00ff9d] font-bold uppercase tracking-widest">{t('dashboard.view')}</span>
+            <button type="button" aria-pressed={!byFunction} onClick={() => setByFunction(false)} className={`glass-button px-3 py-1 ${byFunction ? 'opacity-60' : ''}`}>{t('dashboard.total')}</button>
+            <button type="button" aria-pressed={byFunction} onClick={() => setByFunction(true)} className={`glass-button px-3 py-1 ${byFunction ? '' : 'opacity-60'}`}>{t('dashboard.byFunction')}</button>
             {byFunction && (
-              <p role="note" aria-label="Stacked total" className="w-full text-[10px] text-[#00ff9d]/60 uppercase">
-                Each bar adds up separate calls, one per function. It is not the cost of one transaction. A commit with any unknown value has no bar.
+              <p role="note" aria-label={t('dashboard.stackedLabel')} className="w-full text-[10px] text-[#00ff9d]/60 uppercase">
+                {t('dashboard.stackedNote')}
               </p>
             )}
           </div>
@@ -514,18 +521,18 @@ function HistoryView({ history, fetchInfo, selection: requestedSelection, onSele
         {selectedFunction === 'all' && !byFunction && allFunctions.length > 1 && (
           <details className="px-6 py-4 border-b border-[#00ff9d]/20 text-xs">
             <summary className="cursor-pointer text-[#00ff9d] font-bold uppercase tracking-widest">
-              Functions in the total ({allFunctions.length - excluded.size} of {allFunctions.length})
+              {t('dashboard.functionsInTotal', { shown: allFunctions.length - excluded.size, total: allFunctions.length })}
             </summary>
             <p className="mt-2 text-[10px] text-[#00ff9d]/60 uppercase">
-              Untick a function to leave it out of the total in the charts. The cards, alerts and tables above and below use every function.
+              {t('dashboard.functionsInTotalNote')}
             </p>
-            <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2" role="group" aria-label="Functions in the total">
+            <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2" role="group" aria-label={t('dashboard.functionsInTotal', { shown: allFunctions.length - excluded.size, total: allFunctions.length })}>
               {allFunctions.map(name => (
                 <label key={name} className="flex items-center gap-2 text-[#00ff9d]/80 cursor-pointer">
                   <input
                     type="checkbox"
                     className="accent-[#00ff9d]"
-                    aria-label={`Include ${name} in the total`}
+                    aria-label={t('dashboard.include', { name })}
                     checked={!excluded.has(name)}
                     disabled={!excluded.has(name) && allFunctions.length - excluded.size <= 1}
                     onChange={() => toggleIncluded(name)}
@@ -534,7 +541,7 @@ function HistoryView({ history, fetchInfo, selection: requestedSelection, onSele
                 </label>
               ))}
               {excluded.size > 0 && (
-                <button type="button" onClick={() => setLeftOut([])} className="glass-button px-3 py-1 text-xs uppercase">Include all</button>
+                <button type="button" onClick={() => setLeftOut([])} className="glass-button px-3 py-1 text-xs uppercase">{t('dashboard.includeAll')}</button>
               )}
             </div>
           </details>
@@ -542,15 +549,15 @@ function HistoryView({ history, fetchInfo, selection: requestedSelection, onSele
 
         {stacked ? (
           <p className="px-6 pt-6 text-[10px] text-[#00ff9d]/60 uppercase">
-            The by-function view shows absolute values only{timeAxis ? ', and always by commit' : ''}.
+            {t('dashboard.byFunctionOnly')}{timeAxis ? t('dashboard.andAlwaysByCommit') : ''}.
           </p>
         ) : (
           <>
-            <div data-print="hide" className="px-6 pt-6 flex flex-wrap items-center gap-3" role="group" aria-label="Chart values">
-              <span className="text-xs text-[#00ff9d] font-bold uppercase tracking-widest">VALUES:</span>
-              {[{ value: false, label: 'Absolute' }, { value: true, label: '% change' }].map(option => (
+            <div data-print="hide" className="px-6 pt-6 flex flex-wrap items-center gap-3" role="group" aria-label={t('dashboard.chartValues')}>
+              <span className="text-xs text-[#00ff9d] font-bold uppercase tracking-widest">{t('dashboard.values')}</span>
+              {[{ value: false, label: t('dashboard.absolute') }, { value: true, label: t('dashboard.pctChange') }].map(option => (
                 <button
-                  key={option.label}
+                  key={String(option.value)}
                   type="button"
                   aria-pressed={relative === option.value}
                   onClick={() => onRelativeChange(option.value)}
@@ -565,18 +572,18 @@ function HistoryView({ history, fetchInfo, selection: requestedSelection, onSele
                 onClick={() => onMarkersChange(!markers)}
                 className={`glass-button px-3 py-2 text-xs uppercase ${markers ? 'bg-[#00ff9d]/20 underline' : 'opacity-70'}`}
               >
-                Regression markers
+                {t('dashboard.regressionMarkers')}
               </button>
               {!relative && (
                 <div className="ml-auto flex flex-wrap items-center justify-end gap-3">
-                  <span className="text-xs text-[#00ff9d] font-bold uppercase tracking-widest">Vertical axis, all charts:</span>
-                  <AxisModeSwitch label="Vertical axis for all charts" value={sharedAxisMode} onChange={mode => onAxisModesChange(ALL_CHART_IDS, mode)} />
+                  <span className="text-xs text-[#00ff9d] font-bold uppercase tracking-widest">{t('dashboard.verticalAxisAll')}</span>
+                  <AxisModeSwitch label={t('dashboard.verticalAxisAria')} value={sharedAxisMode} onChange={mode => onAxisModesChange(ALL_CHART_IDS, mode)} />
                 </div>
               )}
             </div>
-            <div className="px-6 pt-4 flex items-center gap-3" role="group" aria-label="Horizontal axis">
-              <span className="text-xs text-[#00ff9d] font-bold uppercase tracking-widest">AXIS:</span>
-              {[{ value: false, label: 'Commits' }, { value: true, label: 'Time' }].map(option => (
+            <div className="px-6 pt-4 flex items-center gap-3" role="group" aria-label={t('dashboard.horizontalAxis')}>
+              <span className="text-xs text-[#00ff9d] font-bold uppercase tracking-widest">{t('dashboard.axis')}</span>
+              {[{ value: false, label: t('dashboard.commits') }, { value: true, label: t('dashboard.time') }].map(option => (
                 <button
                   key={option.label}
                   type="button"
@@ -589,17 +596,19 @@ function HistoryView({ history, fetchInfo, selection: requestedSelection, onSele
               ))}
             </div>
             {timeAxis && timed.skipped > 0 && (
-              <p role="note" aria-label="Snapshots left out" className="px-6 pt-2 text-[10px] text-[#ff0080] uppercase">
+              <p role="note" aria-label={t('dashboard.noValidTimeOne')} className="px-6 pt-2 text-[10px] text-[#ff0080] uppercase">
                 {timed.snapshots.length === 0
                   ? visibleSnapshots.length === 1
-                    ? 'The visible snapshot has no valid time, so the charts stay on commits.'
-                    : `None of the ${visibleSnapshots.length} visible snapshots have a valid time, so the charts stay on commits.`
-                  : `${timed.skipped} of ${visibleSnapshots.length} visible snapshots ${timed.skipped === 1 ? 'has' : 'have'} no valid time and ${timed.skipped === 1 ? 'is' : 'are'} left out of the time axis.`}
+                    ? t('dashboard.noValidTimeOne')
+                    : t('dashboard.noValidTimeMany', { count: visibleSnapshots.length })
+                  : timed.skipped === 1
+                    ? t('dashboard.skippedOne', { skipped: timed.skipped, count: visibleSnapshots.length })
+                    : t('dashboard.skippedMany', { skipped: timed.skipped, count: visibleSnapshots.length })}
               </p>
             )}
             {relative && (
               <p className="px-6 pt-2 text-[10px] text-[#00ff9d]/60 uppercase">
-                Percent change since the first visible snapshot. A series that is unknown or 0 there starts from its first known non-zero value.
+                {t('dashboard.relativeNote')}
               </p>
             )}
           </>
@@ -609,30 +618,30 @@ function HistoryView({ history, fetchInfo, selection: requestedSelection, onSele
 
         <DownloadHistory history={history} source={source} selection={{ functions: selection, ...visibleRange }} />
 
-        <div ref={chartsRef} tabIndex={-1} role="group" aria-label="Charts" className="outline-none">
+        <div ref={chartsRef} tabIndex={-1} role="group" aria-label={t('dashboard.chartsAria')} className="outline-none">
         <p className="px-6 pt-4 text-[10px] text-[#00ff9d]/50 uppercase">
-          Point at a commit to see it on every chart. Select it to keep it marked and open its details.
+          {t('dashboard.pointAt')}
         </p>
         {selectedFunction === null ? (
           comparison.map(c => (
-            <ErrorBoundary key={c.key} level="section" sectionName={`${c.title} chart`} resetKey={history}>
-              <MetricChart title={c.title} unit={c.unit} data={c.data} series={c.series} bases={c.bases} fitAxis={zoomed} pinnedIndex={chartPinned} onHover={hoverChart} onPin={pinChart} chartId={c.key} mode={axisModes[c.key]} onModeChange={changeAxisMode} markers={markers} times={chartTimes} commitNotes={notes} />
+            <ErrorBoundary key={c.key} level="section" sectionName={t('dashboard.sectionChart', { title: t(c.title) })} resetKey={history}>
+              <MetricChart title={t(c.title)} unit={t(c.unit)} data={c.data} series={c.series} bases={c.bases} fitAxis={zoomed} pinnedIndex={chartPinned} onHover={hoverChart} onPin={pinChart} chartId={c.key} mode={axisModes[c.key]} onModeChange={changeAxisMode} markers={markers} times={chartTimes} commitNotes={notes} />
             </ErrorBoundary>
           ))
         ) : stacked ? (
           COMPARE_METRICS.map(m => (
-            <ErrorBoundary key={m.key} level="section" sectionName={`${m.title} chart`} resetKey={history}>
-              <StackedChart title={m.title} unit={m.unit} metric={m.key} snapshots={visibleSnapshots} pinnedIndex={chartPinned} onHover={hoverChart} onPin={pinChart} />
+            <ErrorBoundary key={m.key} level="section" sectionName={t('dashboard.sectionChart', { title: t(m.title) })} resetKey={history}>
+              <StackedChart title={t(m.title)} unit={t(m.unit)} metric={m.key} snapshots={visibleSnapshots} pinnedIndex={chartPinned} onHover={hoverChart} onPin={pinChart} />
             </ErrorBoundary>
           ))
         ) : (
           <>
-            <ErrorBoundary level="section" sectionName="CPU instructions chart" resetKey={history}>
+            <ErrorBoundary level="section" sectionName={t('dashboard.cpuChart')} resetKey={history}>
             <MetricChart
-              title="CPU instructions"
-              unit="instructions"
+              title={t('metric.cpu_instructions')}
+              unit={t('unit.instructions')}
               data={shownData}
-              series={CPU_SERIES}
+              series={cpuSeries}
               bases={bases}
               fitAxis={zoomed}
               commitNotes={notes}
@@ -647,12 +656,12 @@ function HistoryView({ history, fetchInfo, selection: requestedSelection, onSele
               onModeChange={changeAxisMode}
             />
             </ErrorBoundary>
-            <ErrorBoundary level="section" sectionName="Ledger bytes chart" resetKey={history}>
+            <ErrorBoundary level="section" sectionName={t('dashboard.ledgerBytesChart')} resetKey={history}>
             <MetricChart
-              title="Ledger bytes"
-              unit="bytes"
+              title={t('dashboard.ledgerBytes')}
+              unit={t('unit.bytes')}
               data={shownData}
-              series={BYTES_SERIES}
+              series={bytesSeries}
               bases={bases}
               fitAxis={zoomed}
               commitNotes={notes}
@@ -667,12 +676,12 @@ function HistoryView({ history, fetchInfo, selection: requestedSelection, onSele
               onModeChange={changeAxisMode}
             />
             </ErrorBoundary>
-            <ErrorBoundary level="section" sectionName="Footprint entries chart" resetKey={history}>
+            <ErrorBoundary level="section" sectionName={t('dashboard.footprintEntriesChart')} resetKey={history}>
             <MetricChart
-              title="Footprint entries"
-              unit="entries"
+              title={t('dashboard.footprintEntries')}
+              unit={t('unit.entries')}
               data={shownData}
-              series={ENTRIES_SERIES}
+              series={entriesSeries}
               bases={bases}
               fitAxis={zoomed}
               commitNotes={notes}
@@ -690,11 +699,11 @@ function HistoryView({ history, fetchInfo, selection: requestedSelection, onSele
           </>
         )}
         {memoryChart && !stacked && (
-          <ErrorBoundary level="section" sectionName="Memory chart" resetKey={history}>
-            <p className="px-6 pt-6 text-[10px] text-[#00ff9d]/60" role="note" aria-label="About memory">{MEMORY_NOTE}</p>
+          <ErrorBoundary level="section" sectionName={t('dashboard.memoryChart')} resetKey={history}>
+            <p className="px-6 pt-6 text-[10px] text-[#00ff9d]/60" role="note" aria-label={t('dashboard.aboutMemory')}>{t('dashboard.memoryNote')}</p>
             <MetricChart
-              title="Memory"
-              unit="bytes"
+              title={t('dashboard.memoryTitle')}
+              unit={t('unit.bytes')}
               data={memoryChart.data}
               series={memoryChart.series}
               bases={memoryChart.bases}
@@ -710,8 +719,8 @@ function HistoryView({ history, fetchInfo, selection: requestedSelection, onSele
           </ErrorBoundary>
         )}
         </div>
-        <p role="status" aria-label="Selected commit" className="sr-only">
-          {pinnedPoint ? announcement(pinnedPoint) : pinnedDetail ? `Commit ${pinnedDetail.commit.substring(0, 7) || 'not recorded'} selected.` : ''}
+        <p role="status" aria-label={t('dashboard.selectedCommit')} className="sr-only">
+          {pinnedPoint ? announcement(pinnedPoint, t, language) : pinnedDetail ? t('dashboard.commitSelected', { commit: pinnedDetail.commit.substring(0, 7) || t('common.notRecorded') }) : ''}
         </p>
         {pinnedDetail && pinnedIndex !== null && (
           <SnapshotDetails
@@ -725,7 +734,7 @@ function HistoryView({ history, fetchInfo, selection: requestedSelection, onSele
         <ChangeControls mode={changeMode} onModeChange={setChangeMode} base={changeBase} onBaseChange={setChangeBase} commits={baseCommits} />
         <ErrorBoundary
           level="section"
-          sectionName={selectedFunction === 'all' ? 'Functions table' : 'Function history tables'}
+          sectionName={selectedFunction === 'all' ? t('dashboard.functionsTable') : t('dashboard.functionHistoryTables')}
           resetKey={tableResetKey}
         >
           {selectedFunction === 'all' ? (
@@ -749,7 +758,7 @@ function HistoryView({ history, fetchInfo, selection: requestedSelection, onSele
           )}
         </ErrorBoundary>
         {selectedFunction === 'all' && snapshots.length > 1 && (
-          <ErrorBoundary level="section" sectionName="Heat map" resetKey={history}>
+          <ErrorBoundary level="section" sectionName={t('dashboard.heatMap')} resetKey={history}>
             <HeatMap
               snapshots={snapshots}
               names={functionNames}
@@ -766,6 +775,7 @@ function HistoryView({ history, fetchInfo, selection: requestedSelection, onSele
 }
 
 function Dashboard() {
+  const { t, language } = useI18n();
   const { source, state, refresh, load } = useHistory();
   // Kept here, so the selection survives loading another source.
   const [selection, setSelection] = useState<string[]>([]);
@@ -913,13 +923,13 @@ function Dashboard() {
       <Header onApplySource={applySource} recentSources={recentSources} onRemoveRecent={removeRecent} onClearRecent={clearRecent} onShowShortcuts={() => setHelpOpen(true)} refreshing={refresh?.status === 'refreshing'} />
       {helpOpen && <ShortcutsHelp enabled={shortcutsEnabled} onEnabledChange={changeShortcutsEnabled} onClose={() => setHelpOpen(false)} />}
 
-      <TimeSettingsContext.Provider value={timeSettings}>
+      <TimeSettingsContext.Provider value={{ ...timeSettings, locale: language }}>
         <main className="max-w-7xl mx-auto space-y-8 relative z-10 font-mono">
           <TimeControls settings={timeSettings} onChange={changeTimeSettings} />
           {refresh?.status === 'failed' && <RefreshFailed refresh={refresh} />}
           {content(state)}
           {/* Its own source, state and error boundary, so a failure on one side leaves the other alone. */}
-          <ErrorBoundary level="section" sectionName="Project comparison">
+          <ErrorBoundary level="section" sectionName={t('dashboard.projectComparison')}>
             <CompareProjects source={source} state={state} />
           </ErrorBoundary>
         </main>

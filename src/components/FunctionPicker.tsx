@@ -3,6 +3,7 @@ import type { KeyboardEvent } from 'react';
 import { Check, ChevronDown } from 'lucide-react';
 import { compareFunctionNames } from '../metrics';
 import type { FunctionSummary } from '../metrics';
+import { useI18n } from '../i18n';
 
 interface PickerOption {
   value: string;
@@ -25,12 +26,12 @@ interface FunctionPickerProps {
   onSelectAll: () => void;
 }
 
-const ALL_FUNCTIONS: PickerOption = { value: 'all', label: 'All functions together' };
-
 // Searchable function selector following the ARIA combobox pattern: focus stays in the
 // text input, the highlighted option is exposed with aria-activedescendant, and the
 // listbox groups functions from the latest snapshot separately from older ones.
 function FunctionPicker({ summaries, selection, maxCompared, onToggle, onSelectAll }: FunctionPickerProps) {
+  const { t } = useI18n();
+  const allLabel = t('picker.all');
   const listboxId = useId();
   const hintId = useId();
   const [open, setOpen] = useState(false);
@@ -42,14 +43,15 @@ function FunctionPicker({ summaries, selection, maxCompared, onToggle, onSelectA
   const sections = useMemo<PickerSection[]>(() => {
     const byName = (a: FunctionSummary, b: FunctionSummary) => compareFunctionNames(a.name, b.name);
     const toOption = (summary: FunctionSummary): PickerOption => ({ value: summary.name, label: summary.name });
+    const allFunctions: PickerOption = { value: 'all', label: allLabel };
     const all: PickerSection[] = [
-      { label: null, options: [ALL_FUNCTIONS] },
+      { label: null, options: [allFunctions] },
       {
-        label: 'In latest snapshot',
+        label: t('picker.latest'),
         options: summaries.filter(s => s.inLatestSnapshot).sort(byName).map(toOption),
       },
       {
-        label: 'Not in latest snapshot',
+        label: t('picker.notLatest'),
         options: summaries.filter(s => !s.inLatestSnapshot).sort(byName).map(toOption),
       },
     ];
@@ -61,14 +63,14 @@ function FunctionPicker({ summaries, selection, maxCompared, onToggle, onSelectA
         options: section.options.filter(option => option.label.toLocaleLowerCase().includes(needle)),
       }))
       .filter(section => section.options.length > 0);
-  }, [summaries, query]);
+  }, [summaries, query, allLabel, t]);
 
   const options = useMemo(() => sections.flatMap(section => section.options), [sections]);
   const selectedLabel = selection.length === 0
-    ? ALL_FUNCTIONS.label
+    ? allLabel
     : selection.length === 1
       ? selection[0]
-      : `${selection.length} functions compared`;
+      : t('picker.compared', { count: selection.length });
   const activeOption = options[activeIndex];
 
   const openList = () => {
@@ -160,7 +162,7 @@ function FunctionPicker({ summaries, selection, maxCompared, onToggle, onSelectA
   return (
     <div data-print="hide" className="flex items-start gap-3 w-full sm:w-auto">
       <label htmlFor="function-picker" className="text-xs text-[#00ff9d] font-bold uppercase tracking-widest pt-3">
-        Function:
+        {t('picker.label')}
       </label>
       <div className="relative w-full sm:w-80">
         <input
@@ -189,18 +191,18 @@ function FunctionPicker({ summaries, selection, maxCompared, onToggle, onSelectA
         />
         <ChevronDown className="w-4 h-4 text-[#00ff9d] absolute right-3 top-3 pointer-events-none" aria-hidden="true" />
         <p id={hintId} className="text-[10px] text-[#00ff9d]/50 mt-1">
-          Type to search. Choosing a function ticks or unticks it for comparison (up to {maxCompared}); choose All functions for the aggregate.
+          {t('picker.hint', { max: maxCompared })}
         </p>
         {open && (
           <ul
             id={listboxId}
             role="listbox"
-            aria-label="Functions"
+            aria-label={t('picker.functions')}
             className="absolute left-0 right-0 top-full z-50 mt-1 max-h-80 overflow-y-auto border border-[#00ff9d]/40 bg-[#030303] shadow-[0_0_20px_rgba(0,255,157,0.25)]"
           >
             {options.length === 0 ? (
               <li role="option" aria-selected={false} aria-disabled={true} className="px-3 py-2 text-xs text-[#00ff9d]/60">
-                No functions match your search.
+                {t('picker.noMatch')}
               </li>
             ) : (
               sections.map((section, sectionIndex) => {
@@ -245,7 +247,7 @@ function FunctionPicker({ summaries, selection, maxCompared, onToggle, onSelectA
           </ul>
         )}
         <span role="status" className="sr-only">
-          {open ? `${options.length} ${options.length === 1 ? 'function' : 'functions'} available.` : ''}
+          {open ? t(options.length === 1 ? 'picker.availableOne' : 'picker.availableMany', { count: options.length }) : ''}
         </span>
       </div>
     </div>
