@@ -34,12 +34,16 @@ Budget Gate is not audited and not production-ready.
 
   Without a URL, the page shows built-in examples under a **Sample data** note. They are not measurements.
 - **Recent sources.** Successfully loaded source addresses are kept only in this browser's `localStorage` (the last 5, newest first) and offered in a keyboard-accessible list when the URL box has focus. Addresses with a user name, password or token-like query are not stored. A source can be removed, all can be cleared, and the page still works when browser storage is blocked.
+- **Shareable links.** The applied data source and selected function(s) are kept in the address bar as query parameters on `/`, so a link opens the same view. Build one with `?source=<URL-encoded source>&fn=<function>`; for example `https://budgetgate-dashboard.vercel.app/?source=https%3A%2F%2Fraw.githubusercontent.com%2F<owner>%2F<repo>%2Fbudgetgate-history%2Fhistory.json&fn=transfer`. Repeat `fn` to compare functions. An unknown `fn` falls back to all functions, a link with no `source` shows the sample data, and typing in the URL box does not change the link until it is applied. The source is fetched and validated exactly as when typed; sources with a user name, password or token-like query are left out of the address bar, and never put a token in a link.
 - **Charts**, per snapshot, for one function or all functions summed:
   - CPU instructions
   - Ledger bytes: read and write
   - Footprint entries: all and read-write
 
   A value that is missing or `null` is drawn as a gap, not as 0. Memory is not charted, because core records it as `null`.
+
+  A range control above the charts focuses them on the **last 20** or **last 50** snapshots, or on **All** (the default, and the only option when the history is shorter than the range); a brush can also pick any section. The range and function filter affect the charts only: the Functions table, per-function History table, cards and Trend alerts always use the whole history.
+- **Compare snapshots**, below the charts: choose any two snapshots in the history as **From** and **To** (oldest and newest by default) to see every function and metric with its value in each, the absolute change and the % change. Functions only in one snapshot are marked added or removed. Null or missing values say "not reported" and have no change; a repeated function name says "not measured" on that side. Choosing From later than To is allowed and shows negative changes.
 - **Per-function tables**, under the charts:
   - With all functions selected, **Functions** lists each function's latest measurement: the commit it came from, every metric with its change since the function's previous measurement, and its `pct_of_network_cap`. A function missing from the latest snapshot is marked "not in latest snapshot".
   - Selecting a function (in that table or the filter) shows its **History**: one row per snapshot, newest first, with each metric and its change, so a jump can be traced to its commit. Changes are against the last snapshot that contained the function; there is no change from a previous value of 0 or to an unknown value.
@@ -51,7 +55,7 @@ Budget Gate is not audited and not production-ready.
   - **Creep:** a metric that rose in each of the function's last 3 measurements and by 10% or more in total.
 
   The 80% and 10% match core's `--cap-warning-pct` and `--max-delta-pct` defaults; they are fixed here. Each alert shows the numbers behind it and opens the function's history.
-- **Errors:** an unknown `schema_version` or a malformed history is shown as an error naming the snapshot. A GitHub rate limit (403/429) is shown as **RATE_LIMITED** with the time to try again, when GitHub gives one.
+- **Errors:** an unknown `schema_version` or a malformed history is shown as an error naming the snapshot. A GitHub rate limit (403/429) is shown as **RATE_LIMITED** with the time to try again, when GitHub gives one. Loading, errors, rate limits, the empty state and view changes are announced to assistive technology through live regions.
 
 ## Limitations
 

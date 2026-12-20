@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { Snapshot, SnapshotFunction } from './api';
-import { compareFunctionNames, comparisonRows, functionChanges, functionHistory, functionKey, functionSummaries, groupFunctionSummaries, hasCpuRegression, METRIC_KEYS, metricValue, OTHER_KEY, STACK_NAMED, stackedSeries, toChartPoints, topMovers, toRelativePoints } from './metrics';
+import { compareFunctionNames, compareSnapshots, comparisonRows, functionChanges, functionHistory, functionKey, functionSummaries, groupFunctionSummaries, hasCpuRegression, METRIC_KEYS, metricValue, OTHER_KEY, recentRange, STACK_NAMED, stackedSeries, toChartPoints, topMovers, toRelativePoints } from './metrics';
 import type { ChartPoint, FunctionRow, MetricKey } from './metrics';
 
 function fn(name: string, overrides: Partial<SnapshotFunction> = {}): SnapshotFunction {
@@ -499,5 +499,79 @@ describe('stackedSeries', () => {
 
   it('is empty for an empty history', () => {
     expect(stackedSeries([], 'cpu_instructions', false)).toEqual({ parts: [], rows: [], grouped: [] });
+  });
+});
+
+describe('recentRange', () => {
+  it.each([
+    { name: 'keeps the last 20 snapshots of a longer history', total: 200, count: 20, want: { startIndex: 180, endIndex: 199 } },
+    { name: 'keeps the last 50 snapshots', total: 200, count: 50, want: { startIndex: 150, endIndex: 199 } },
+    { name: 'returns the whole history for All', total: 200, count: null, want: null },
+    { name: 'returns the whole history when it is shorter than the range', total: 10, count: 20, want: null },
+    { name: 'returns the whole history when it is exactly the range', total: 20, count: 20, want: null },
+  ])('$name', ({ total, count, want }) => {
+    expect(recentRange(total, count)).toEqual(want);
+  });
+});
+
+describe('compareSnapshots', () => {
+  it('lists every function sorted by name with zero changes between equal snapshots', () => {
+    const snap = snapshot([fn('zeta', { cpu_instructions: 100 }), fn('alpha', { cpu_instructions: 200 })]);
+    const rows = compareSnapshots(snap, snap);
+    expect(rows.map(row => row.name)).toEqual(['alpha', 'zeta']);
+    for (const row of rows) {
+      expect(row.presence).toBe('both');
+      expect(row.fromRepeated).toBe(false);
+      expect(row.toRepeated).toBe(false);
+      for (const key of METRIC_KEYS) {
+        expect(row.metrics[key]).toEqual({ from: row.metrics[key].from, to: row.metrics[key].from, delta: 0, pctChange: 0 });
+      }
+    }
+  });
+
+  it('reports increases and decreases with absolute and percentage change', () => {
+    const from = snapshotAt('aaaaaaa111', [fn('bump', { cpu_instructions: 291573, write_bytes: 80 })]);
+    const to = snapshotAt('bbbbbbb222', [fn('bump', { cpu_instructions: 449005, write_bytes: 20 })]);
+    const [row] = compareSnapshots(from, to);
+    expect(row.metrics.cpu_instructions.from).toBe(291573);
+    expect(row.metrics.cpu_instructions.to).toBe(449005);
+    expect(row.metrics.cpu_instructions.delta).toBe(157432);
+    expect(row.metrics.cpu_instructions.pctChange).toBeCloseTo(53.99, 2);
+    expect(row.metrics.write_bytes.delta).toBe(-60);
+    expect(row.metrics.write_bytes.pctChange).toBe(-75);
+  });
+
+  it('marks functions only in the newer or older snapshot as added or removed', () => {
+    const from = snapshot([fn('kept'), fn('gone')]);
+    const to = snapshot([fn('kept'), fn('new')]);
+    const rows = compareSnapshots(from, to);
+    expect(rows.map(row => [row.name, row.presence])).toEqual([
+      ['gone', 'removed'],
+      ['kept', 'both'],
+      ['new', 'added'],
+    ]);
+    const gone = rows.find(row => row.name === 'gone')!;
+    expect(gone.metrics.cpu_instructions).toEqual({ from: 100, to: null, delta: null, pctChange: null });
+    const added = rows.find(row => row.name === 'new')!;
+    expect(added.metrics.cpu_instructions).toEqual({ from: null, to: 100, delta: null, pctChange: null });
+  });
+
+  it('keeps null or absent values unknown and computes no change from them', () => {
+    const from = snapshot([fn('mint', { read_entries: null, write_entries: undefined, cpu_instructions: 0 })]);
+    const to = snapshot([fn('mint', { read_entries: 5, write_entries: 2, cpu_instructions: 100 })]);
+    const [row] = compareSnapshots(from, to);
+    expect(row.metrics.read_entries).toEqual({ from: null, to: 5, delta: null, pctChange: null });
+    expect(row.metrics.write_entries).toEqual({ from: null, to: 2, delta: null, pctChange: null });
+    // A real 0 on the From side has an absolute change, but no percentage change.
+    expect(row.metrics.cpu_instructions).toEqual({ from: 0, to: 100, delta: 100, pctChange: null });
+  });
+
+  it('treats a repeated name as not measured on that side and compares no change through it', () => {
+    const from = snapshot([fn('mint', { cpu_instructions: 100 }), fn('mint', { cpu_instructions: 900 })]);
+    const to = snapshot([fn('mint', { cpu_instructions: 150 })]);
+    const [row] = compareSnapshots(from, to);
+    expect(row.fromRepeated).toBe(true);
+    expect(row.toRepeated).toBe(false);
+    expect(row.metrics.cpu_instructions).toEqual({ from: null, to: 150, delta: null, pctChange: null });
   });
 });

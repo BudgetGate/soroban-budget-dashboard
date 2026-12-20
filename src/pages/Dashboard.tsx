@@ -1,4 +1,4 @@
-import { useState, useMemo, useCallback } from 'react';
+import { useState, useMemo, useCallback, useEffect } from 'react';
 import { Zap, Clock, FlaskConical } from 'lucide-react';
 import type { SnapshotHistory } from '../api';
 import { comparisonRows, functionHistory, functionKey, functionSummaries, hasCpuRegression, MAX_COMPARED, METRIC_KEYS, toChartPoints, toRelativePoints } from '../metrics';
@@ -18,8 +18,9 @@ import TrendAlerts from '../components/TrendAlerts';
 import TopMovers from '../components/TopMovers';
 import FunctionChanges from '../components/FunctionChanges';
 import SingleSnapshotGuide from '../components/SingleSnapshotGuide';
+import SnapshotCompare from '../components/SnapshotCompare';
 import { capRuleApplies, findTrends } from '../trends';
-import { clearRecentSources, forgetRecentSource, loadRecentSources, rememberRecentSource } from '../recentSources';
+import { clearRecentSources, forgetRecentSource, isSafeToStore, loadRecentSources, rememberRecentSource } from '../recentSources';
 import { useHistory } from '../useHistory';
 import type { FetchInfo, HistoryState } from '../useHistory';
 import type { MetricSeries } from '../components/MetricChart';
@@ -123,6 +124,14 @@ function HistoryView({ history, fetchInfo, isSample, selection, onSelectionChang
 
   return (
     <div className="animate-in fade-in slide-in-from-bottom-4 duration-700 ease-out fill-mode-both">
+      <p role="status" aria-label="Current view" className="sr-only">
+        History loaded: {snapshots.length} {snapshots.length === 1 ? 'snapshot' : 'snapshots'}.{' '}
+        {selectedFunction === 'all'
+          ? 'Showing all functions.'
+          : selectedFunction === null
+            ? `Comparing ${selection.join(', ')}.`
+            : `Showing history of ${selectedFunction}.`}
+      </p>
       {isSample && (
         <div role="note" aria-label="Sample data" className="glass-panel p-6 mb-8 border border-[#ff0080] bg-[#ff0080]/5 flex items-start gap-4">
           <FlaskConical className="w-6 h-6 text-[#ff0080] shrink-0" />
@@ -306,21 +315,68 @@ function HistoryView({ history, fetchInfo, isSample, selection, onSelectionChang
           )}
         </ErrorBoundary>
       </div>
+
+      {snapshots.length >= 2 && (
+        <ErrorBoundary level="section" sectionName="Snapshot comparison" resetKey={history}>
+          <SnapshotCompare snapshots={snapshots} />
+        </ErrorBoundary>
+      )}
     </div>
   );
 }
 
+// A shared link carries the applied data source and the selected function(s) as query parameters.
+interface InitialView {
+  source: string;
+  functions: string[];
+}
+
+function initialView(): InitialView {
+  const params = new URLSearchParams(window.location.search);
+  return {
+    source: params.get('source') ?? '',
+    functions: [...new Set(params.getAll('fn').filter(name => name !== ''))].slice(0, MAX_COMPARED),
+  };
+}
+
 function Dashboard() {
-  const { source, state, load } = useHistory();
-  // Kept here, so the selection survives loading another source.
-  const [selection, setSelection] = useState<string[]>([]);
+  const [initial] = useState(initialView);
+  const { source, state, load } = useHistory(initial.source);
+  // null until a function is picked; the link's functions count once the loaded history has them.
+  const [chosenSelection, setChosenSelection] = useState<string[] | null>(null);
+  const readyHistory = state.status === 'ready' ? state.history : null;
+  const linkSelection = useMemo(() => {
+    if (initial.functions.length === 0) return [];
+    // Keep the link's function(s) while loading, so the address bar does not lose them.
+    if (!readyHistory) return initial.functions;
+    const names = new Set(readyHistory.snapshots.flatMap(snapshot => snapshot.functions.map(fn => fn.name)));
+    return initial.functions.filter(name => names.has(name));
+  }, [initial.functions, readyHistory]);
+  const selection = chosenSelection ?? linkSelection;
   // The section of the history the charts show; null is the whole history.
   const [range, setRange] = useState<IndexRange | null>(null);
   // Kept across functions and sources.
   const [relative, setRelative] = useState(false);
 
-  // Loading a source, or the same one again, shows the whole history.
-  const applySource = useCallback((next: string) => { setRange(null); load(next); }, [load]);
+  // Keep the address bar shareable: the applied source and the selection, never what is being typed.
+  // A source with credentials or a token-like query stays out of the address bar.
+  useEffect(() => {
+    const params = new URLSearchParams();
+    if (source && isSafeToStore(source)) params.set('source', source);
+    for (const name of selection) params.append('fn', name);
+    const query = params.toString();
+    const next = `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`;
+    const current = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    if (next !== current) window.history.replaceState(window.history.state, '', next);
+  }, [source, selection]);
+
+  // Loading a source, or the same one again, shows the whole history. A selection made from the
+  // link counts as chosen, so it survives loading another source as it did before.
+  const applySource = useCallback((next: string) => {
+    setRange(null);
+    setChosenSelection(selection);
+    load(next);
+  }, [load, selection]);
 
   // Sources that loaded, kept in this browser only. A source is remembered once it loads.
   const [recentSources, setRecentSources] = useState<string[]>(() => loadRecentSources());
@@ -345,7 +401,7 @@ function Dashboard() {
           fetchInfo={current.fetchInfo}
           isSample={!source}
           selection={selection}
-          onSelectionChange={setSelection}
+          onSelectionChange={setChosenSelection}
           sourceKey={source || 'sample-data'}
           range={range}
           onRangeChange={setRange}
@@ -358,7 +414,13 @@ function Dashboard() {
 
   return (
     <div className="min-h-screen p-4 md:p-8 relative z-10 selection:bg-[#00ff9d] selection:text-black">
-      <Header onApplySource={applySource} recentSources={recentSources} onRemoveRecent={removeRecent} onClearRecent={clearRecent} />
+      <Header
+        initialUrl={initial.source}
+        onApplySource={applySource}
+        recentSources={recentSources}
+        onRemoveRecent={removeRecent}
+        onClearRecent={clearRecent}
+      />
 
       <main className="max-w-7xl mx-auto space-y-8 relative z-10 font-mono">
         {content(state)}

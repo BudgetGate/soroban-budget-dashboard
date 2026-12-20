@@ -77,13 +77,15 @@ describe('Dashboard App UI Component', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     window.localStorage.clear();
+    window.history.replaceState({}, '', '/');
   });
 
   it('shows loading state initially', () => {
     // An unresolved promise keeps the page in its loading state.
     fetchHistory.mockReturnValue(new Promise(() => {}));
     render(<App />);
-    expect(screen.getByText(/Establishing connection/i)).toBeInTheDocument();
+    const status = screen.getByRole('status', { name: 'Loading history' });
+    expect(within(status).getByText(/Establishing connection/i)).toBeInTheDocument();
   });
 
   it('displays an error message when data fetching fails', async () => {
@@ -92,8 +94,9 @@ describe('Dashboard App UI Component', () => {
 
     render(<App />);
 
-    expect(await screen.findByText('CRITICAL SYSTEM ERROR')).toBeInTheDocument();
-    expect(screen.getByText(errorMsg)).toBeInTheDocument();
+    const alert = await screen.findByRole('alert', { name: 'Data source error' });
+    expect(within(alert).getByText('CRITICAL SYSTEM ERROR')).toBeInTheDocument();
+    expect(within(alert).getByText(errorMsg)).toBeInTheDocument();
   });
 
   it('shows a rate-limited state with the retry time', async () => {
@@ -102,9 +105,10 @@ describe('Dashboard App UI Component', () => {
 
     render(<App />);
 
-    expect(await screen.findByText('RATE_LIMITED')).toBeInTheDocument();
-    expect(screen.getByText('The data source is rate-limiting requests (HTTP 403).')).toBeInTheDocument();
-    expect(screen.getByText(`Try again after ${retryAt.toLocaleString()}.`)).toBeInTheDocument();
+    const alert = await screen.findByRole('alert', { name: 'Rate limited' });
+    expect(within(alert).getByText('RATE_LIMITED')).toBeInTheDocument();
+    expect(within(alert).getByText('The data source is rate-limiting requests (HTTP 403).')).toBeInTheDocument();
+    expect(within(alert).getByText(`Try again after ${retryAt.toLocaleString()}.`)).toBeInTheDocument();
     expect(screen.queryByText('CRITICAL SYSTEM ERROR')).not.toBeInTheDocument();
   });
 
@@ -113,7 +117,8 @@ describe('Dashboard App UI Component', () => {
 
     render(<App />);
 
-    expect(await screen.findByText('NO_DATA_STREAM')).toBeInTheDocument();
+    const status = await screen.findByRole('status', { name: 'No data stream' });
+    expect(within(status).getByText('NO_DATA_STREAM')).toBeInTheDocument();
   });
 
   it('renders a one-snapshot history as a single snapshot with its guide', async () => {
@@ -288,8 +293,12 @@ describe('Dashboard App UI Component', () => {
       // The single-commit card does not see this: no step is above 10%.
       expect(screen.getByText('Clear')).toBeInTheDocument();
 
-      fireEvent.click(within(alerts).getByRole('button', { name: 'Show history of mint' }));
+      const mintButton = within(alerts).getByRole('button', { name: 'Show history of mint' });
+      expect(mintButton).toHaveAccessibleName('Show history of mint');
+      expect(within(mintButton).getByText('▲')).toHaveAttribute('aria-hidden', 'true');
+      fireEvent.click(mintButton);
       expect(screen.getByRole('region', { name: 'History of mint' })).toBeInTheDocument();
+      expect(screen.getByRole('status', { name: 'Current view' })).toHaveTextContent('Showing history of mint.');
     });
 
     it('flags a share of network cap projected to reach 80%', async () => {
@@ -428,7 +437,7 @@ describe('Dashboard App UI Component', () => {
       fireEvent.change(picker, { target: { value: name } });
       fireEvent.keyDown(picker, { key: 'Enter' });
     };
-    const chartTitles = () => screen.getAllByRole('region').map(r => r.getAttribute('aria-label')).filter(n => !/^(History of|History range|Functions|Function changes|Top movers|Trend alerts)/.test(n ?? ''));
+    const chartTitles = () => screen.getAllByRole('region').map(r => r.getAttribute('aria-label')).filter(n => !/^(History of|History range|Functions|Function changes|Top movers|Trend alerts|Compare snapshots)/.test(n ?? ''));
 
     it('draws one chart per metric with the selected functions, and a history table for each', async () => {
       fetchHistory.mockResolvedValue(history);
@@ -609,9 +618,11 @@ describe('Dashboard App UI Component', () => {
       render(<App />);
 
       const table = await screen.findByRole('region', { name: 'Functions' });
+      expect(screen.getByRole('status', { name: 'Current view' })).toHaveTextContent('Showing all functions.');
       fireEvent.click(within(table).getByRole('button', { name: 'Show history of old' }));
 
       const detail = screen.getByRole('region', { name: 'History of old' });
+      expect(screen.getByRole('status', { name: 'Current view' })).toHaveTextContent('Showing history of old.');
       const rows = within(detail).getAllByRole('row').slice(1);
       expect(rows.map(r => within(r).getByRole('rowheader').textContent)).toEqual(['bbbbbbb', 'aaaaaaa']);
       expect(rows[0]).toHaveTextContent('Not in this snapshot');
@@ -621,6 +632,7 @@ describe('Dashboard App UI Component', () => {
 
       fireEvent.click(screen.getByRole('button', { name: 'All functions' }));
       expect(screen.getByRole('region', { name: 'Functions' })).toBeInTheDocument();
+      expect(screen.getByRole('status', { name: 'Current view' })).toHaveTextContent('Showing all functions.');
       expect(screen.getByRole('combobox', { name: /Function/i })).toHaveValue('All functions (aggregate)');
     });
 
@@ -796,6 +808,164 @@ describe('Dashboard App UI Component', () => {
     });
   });
 
+  describe('shareable URL', () => {
+    const url = 'https://example.test/history.json';
+    const history: SnapshotHistory = {
+      snapshots: [
+        snapshot('aaaaaaa', [fn('mint', 100), fn('burn', 200)]),
+        snapshot('bbbbbbb', [fn('mint', 110), fn('burn', 220)]),
+      ],
+    };
+
+    function pick(name: string) {
+      const picker = screen.getByRole('combobox', { name: /Function/i });
+      fireEvent.focus(picker);
+      fireEvent.change(picker, { target: { value: name } });
+      fireEvent.keyDown(picker, { key: 'Enter' });
+    }
+
+    it('loads the data source and selected function from the link and fills the URL box', async () => {
+      const linked = 'github://o/r/main/history.json';
+      window.history.replaceState({}, '', `/?source=${encodeURIComponent(linked)}&fn=burn`);
+      fetchHistory.mockResolvedValue(history);
+      render(<App />);
+
+      expect(await screen.findByRole('region', { name: 'History of burn' })).toBeInTheDocument();
+      expect(fetchHistory.mock.calls.map(call => call[0])).toEqual([linked]);
+      expect(screen.getByPlaceholderText('DATASOURCE_URL')).toHaveValue(linked);
+      expect(screen.getByRole('combobox', { name: /Function/i })).toHaveValue('burn');
+      expect(screen.queryByRole('note', { name: 'Sample data' })).not.toBeInTheDocument();
+    });
+
+    it('falls back to all functions for an unknown fn and removes it from the link', async () => {
+      window.history.replaceState({}, '', `/?source=${encodeURIComponent(url)}&fn=missing`);
+      fetchHistory.mockResolvedValue(history);
+      render(<App />);
+
+      expect(await screen.findByRole('region', { name: 'Functions' })).toBeInTheDocument();
+      expect(screen.getByRole('combobox', { name: /Function/i })).toHaveValue('All functions (aggregate)');
+      expect(new URLSearchParams(window.location.search).getAll('fn')).toEqual([]);
+      expect(new URLSearchParams(window.location.search).get('source')).toBe(url);
+    });
+
+    it('keeps the source and selection in the query string, but never while typing', async () => {
+      fetchHistory.mockResolvedValue(history);
+      render(<App />);
+      await screen.findByText('RESOURCE_TELEMETRY');
+      expect(window.location.search).toBe('');
+
+      const input = screen.getByPlaceholderText('DATASOURCE_URL');
+      fireEvent.change(input, { target: { value: url } });
+      expect(window.location.search).toBe('');
+
+      fireEvent.click(screen.getByRole('button', { name: 'Refresh Data' }));
+      await waitFor(() => expect(new URLSearchParams(window.location.search).get('source')).toBe(url));
+
+      pick('mint');
+      await waitFor(() => expect(new URLSearchParams(window.location.search).getAll('fn')).toEqual(['mint']));
+
+      fireEvent.change(input, { target: { value: '' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Refresh Data' }));
+      await waitFor(() => expect(new URLSearchParams(window.location.search).get('source')).toBeNull());
+      expect(new URLSearchParams(window.location.search).getAll('fn')).toEqual(['mint']);
+    });
+
+    it('compares several functions from repeated fn parameters', async () => {
+      window.history.replaceState({}, '', `/?source=${encodeURIComponent(url)}&fn=mint&fn=burn`);
+      fetchHistory.mockResolvedValue(history);
+      render(<App />);
+
+      expect(await screen.findByRole('region', { name: 'History of mint' })).toBeInTheDocument();
+      expect(screen.getByRole('region', { name: 'History of burn' })).toBeInTheDocument();
+      expect(screen.getByText(/Comparing:/)).toHaveTextContent('mint, burn');
+    });
+
+    it('loads a source with a token but keeps it out of the address bar', async () => {
+      fetchHistory.mockResolvedValue(history);
+      render(<App />);
+      await screen.findByText('RESOURCE_TELEMETRY');
+
+      const tokenUrl = 'https://example.test/history.json?token=secret';
+      const input = screen.getByPlaceholderText('DATASOURCE_URL');
+      fireEvent.change(input, { target: { value: tokenUrl } });
+      fireEvent.click(screen.getByRole('button', { name: 'Refresh Data' }));
+
+      await waitFor(() => expect(fetchHistory).toHaveBeenLastCalledWith(tokenUrl));
+      await screen.findByText('RESOURCE_TELEMETRY');
+      expect(window.location.search).not.toContain('token');
+      expect(window.location.search).not.toContain('secret');
+    });
+
+    it('opens the sample data when the link has no source', async () => {
+      fetchHistory.mockResolvedValue(history);
+      render(<App />);
+
+      expect(await screen.findByRole('note', { name: 'Sample data' })).toBeInTheDocument();
+      expect(fetchHistory).toHaveBeenCalledWith('');
+      expect(window.location.search).toBe('');
+    });
+  });
+
+  describe('compare snapshots', () => {
+    const history: SnapshotHistory = {
+      snapshots: [
+        snapshot('aaaaaaa', [fn('mint', 100), fn('old', 500)]),
+        snapshot('bbbbbbb', [fn('mint', 150), fn('new', 300)]),
+      ],
+    };
+
+    it('defaults to oldest and newest and lists each function and metric with changes', async () => {
+      fetchHistory.mockResolvedValue(history);
+      render(<App />);
+
+      const compare = await screen.findByRole('region', { name: 'Compare snapshots' });
+      expect(within(compare).getByLabelText('From')).toHaveValue('0');
+      expect(within(compare).getByLabelText('To')).toHaveValue('1');
+      expect(within(compare).getAllByRole('row')).toHaveLength(16);
+      expect(compare).toHaveTextContent('mint');
+      expect(compare).toHaveTextContent('+50');
+      expect(compare).toHaveTextContent('+50%');
+      expect(compare).toHaveTextContent('old');
+      expect(compare).toHaveTextContent('removed');
+      expect(compare).toHaveTextContent('new');
+      expect(compare).toHaveTextContent('added');
+      expect(compare).toHaveTextContent('not reported');
+    });
+
+    it('allows From later than To and shows negative changes', async () => {
+      fetchHistory.mockResolvedValue(history);
+      render(<App />);
+
+      const compare = await screen.findByRole('region', { name: 'Compare snapshots' });
+      fireEvent.change(within(compare).getByLabelText('From'), { target: { value: '1' } });
+      fireEvent.change(within(compare).getByLabelText('To'), { target: { value: '0' } });
+      expect(compare).toHaveTextContent('-50');
+      expect(compare).toHaveTextContent('-33.3%');
+    });
+
+    it('marks repeated names not measured and null values not reported without a change', async () => {
+      fetchHistory.mockResolvedValue({
+        snapshots: [
+          snapshot('aaaaaaa', [fn('mint', 100), fn('mint', 900)]),
+          snapshot('bbbbbbb', [fn('mint', 150)]),
+        ],
+      });
+      render(<App />);
+
+      const compare = await screen.findByRole('region', { name: 'Compare snapshots' });
+      expect(compare).toHaveTextContent('not measured');
+      expect(compare).toHaveTextContent('not reported');
+    });
+
+    it('is not shown for a single snapshot', async () => {
+      fetchHistory.mockResolvedValue({ snapshots: [snapshot('aaaaaaa', [fn('mint', 100)])] });
+      render(<App />);
+
+      await screen.findByText('RESOURCE_TELEMETRY');
+      expect(screen.queryByRole('region', { name: 'Compare snapshots' })).not.toBeInTheDocument();
+    });
+  });
+
   describe('history range and relative view', () => {
     beforeEach(() => { drawCharts.drawn = true; });
     afterEach(() => { drawCharts.drawn = false; });
@@ -838,6 +1008,36 @@ describe('Dashboard App UI Component', () => {
 
       fireEvent.click(screen.getByRole('button', { name: 'Show whole history' }));
       expect(screen.getByRole('status', { name: 'Visible range' })).toHaveTextContent('Showing all 4 snapshots.');
+    });
+
+    it('offers Last 20, Last 50 and All presets that trim only the charts', async () => {
+      const snapshots = Array.from({ length: 25 }, (_, i) => snapshot(
+        `c${String(i).padStart(6, '0')}`,
+        [...(i === 0 ? [fn('old', 1)] : []), fn('mint', (i + 1) * 10)],
+      ));
+      fetchHistory.mockResolvedValue({ snapshots });
+      render(<App />);
+      await screen.findByText('RESOURCE_TELEMETRY');
+
+      expect(screen.getByRole('button', { name: 'Last 20' })).toBeEnabled();
+      expect(screen.getByRole('button', { name: 'Last 50' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true');
+      expect(screen.getByRole('status', { name: 'Visible range' })).toHaveTextContent('Showing all 25 snapshots.');
+
+      fireEvent.click(screen.getByRole('button', { name: 'Last 20' }));
+      expect(screen.getByRole('button', { name: 'Last 20' })).toHaveAttribute('aria-pressed', 'true');
+      expect(screen.getByRole('status', { name: 'Visible range' })).toHaveTextContent('Showing 20 of 25 snapshots, c000005 to c000024.');
+      expect(cpuSummary()).toHaveTextContent('CPU_INSTRUCTIONS: 60 instructions at c000005, 250 instructions at c000024.');
+      // The tables still use the whole history, including a function present only in the first snapshot.
+      const table = screen.getByRole('region', { name: 'Functions' });
+      const oldRow = within(table).getByRole('button', { name: 'Show history of old' }).closest('tr');
+      expect(oldRow).toHaveTextContent('c000000');
+      expect(oldRow).toHaveTextContent('not in latest snapshot');
+
+      fireEvent.click(screen.getByRole('button', { name: 'All' }));
+      expect(screen.getByRole('status', { name: 'Visible range' })).toHaveTextContent('Showing all 25 snapshots.');
+      expect(screen.getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true');
+      expect(cpuSummary()).toHaveTextContent('CPU_INSTRUCTIONS: 11 instructions at c000000, 250 instructions at c000024.');
     });
 
     it('resets the section when another source is loaded', async () => {
