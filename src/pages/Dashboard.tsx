@@ -2,7 +2,7 @@ import { useState, useMemo, useCallback, useContext, useRef } from 'react';
 import { ChevronDown, Zap, Clock, FlaskConical, ScanSearch } from 'lucide-react';
 import type { GithubTag, SnapshotHistory } from '../api';
 import { fetchGithubTags, githubRepoFromUrl, resolveDataSource } from '../api';
-import { comparisonRows, functionHistory, functionKey, functionSummaries, detectRegressions, regressionOffenders, hasUsableMemory, largestRegression, METRIC_LABELS, MAX_COMPARED, MEMORY_KEY, memoryRows, METRIC_KEYS, metricValue, snapshotDetail, toChartPoints, toRelativePoints, withRegressionMarks } from '../metrics';
+import { comparisonRows, functionHistory, functionKey, functionSummaries, detectRegressions, regressionOffenders, seriesChanges, hasUsableMemory, largestRegression, METRIC_LABELS, MAX_COMPARED, MEMORY_KEY, memoryRows, METRIC_KEYS, metricValue, snapshotDetail, toChartPoints, toRelativePoints, withRegressionMarks } from '../metrics';
 import type { ChartPoint, MetricKey, SeriesRow } from '../metrics';
 import { buildChartCsv, chartCsvFilename, CSV_METRIC_COLUMNS, CSV_METRIC_UNITS, triggerDownload } from '../export';
 import type { CsvColumn } from '../export';
@@ -71,6 +71,7 @@ import type { Translate } from '../i18n';
 import { DEFAULT_AXIS_MODE, loadAxisModes, saveAxisModes } from '../axis';
 import type { AxisMode, AxisModes } from '../axis';
 import { networkView } from '../networks';
+import type { TooltipChanges } from '../tooltipChange';
 
 const MEMORY_SERIES: MetricSeries[] = [{ key: MEMORY_KEY, name: 'MEMORY_BYTES', color: '#00b3ff' }];
 
@@ -193,6 +194,27 @@ function HistoryView({ history, fetchInfo, selection: requestedSelection, onSele
     () => (selectedFunction !== null ? toChartPoints(chartSnapshots, selectedFunction, selectedFunction === 'all' ? excluded : undefined) : []),
     [chartSnapshots, selectedFunction, excluded]
   );
+  // The tooltip's changes for each chart row (#125), taken over the whole history as the tables do,
+  // so the first point of a section still has its previous measurement.
+  const snapshotIndex = useMemo(() => new Map(snapshots.map((snapshot, i) => [snapshot, i])), [snapshots]);
+  const tooltipChanges = useMemo((): (TooltipChanges | undefined)[] | undefined => {
+    if (selectedFunction === null) return undefined;
+    const all = seriesChanges(snapshots, selectedFunction, selectedFunction === 'all' ? excluded : undefined);
+    return chartSnapshots.map(snapshot => {
+      const point = all[snapshotIndex.get(snapshot) ?? -1];
+      return point && { commit: point.commit, generatedAt: point.generatedAt, series: point.metrics };
+    });
+  }, [snapshots, snapshotIndex, chartSnapshots, selectedFunction, excluded]);
+  // The same for compared functions: one entry per metric, keyed by each function's series key.
+  const comparedChanges = useMemo(() => {
+    if (selectedFunction !== null) return undefined;
+    const byName = selection.map(name => ({ key: functionKey(name), changes: seriesChanges(snapshots, name) }));
+    return Object.fromEntries(METRIC_KEYS.map(metric => [metric, chartSnapshots.map((snapshot): TooltipChanges | undefined => {
+      const i = snapshotIndex.get(snapshot);
+      if (i === undefined) return undefined;
+      return { commit: snapshot.commit_sha, generatedAt: snapshot.generated_at, series: Object.fromEntries(byName.map(f => [f.key, f.changes[i].metrics[metric]])) };
+    })])) as Record<MetricKey, (TooltipChanges | undefined)[]>;
+  }, [snapshots, snapshotIndex, chartSnapshots, selectedFunction, selection]);
   const toggleIncluded = (name: string) =>
     setLeftOut(current => (current.includes(name) ? current.filter(n => n !== name) : [...current, name]));
   const comparison = useMemo(() => {
@@ -760,7 +782,7 @@ function HistoryView({ history, fetchInfo, selection: requestedSelection, onSele
         {selectedFunction === null ? (
           comparison.map(c => (
             <ErrorBoundary key={c.key} level="section" sectionName={`${c.title} chart`} resetKey={history}>
-              <MetricChart title={c.title} unit={c.unit} data={c.data} series={c.series} bases={c.bases} fitAxis={zoomed} pinnedIndex={chartPinned} onHover={hoverChart} onPin={pinChart} chartId={c.key} mode={axisModes[c.key]} onModeChange={changeAxisMode} markers={markers} regressionLimitPct={thresholds.regressionLimitPct} times={chartTimes} commitNotes={notes} releases={releaseLines} />
+              <MetricChart title={c.title} unit={c.unit} data={c.data} series={c.series} bases={c.bases} fitAxis={zoomed} pinnedIndex={chartPinned} onHover={hoverChart} onPin={pinChart} chartId={c.key} mode={axisModes[c.key]} onModeChange={changeAxisMode} markers={markers} regressionLimitPct={thresholds.regressionLimitPct} times={chartTimes} commitNotes={notes} releases={releaseLines} changes={comparedChanges?.[c.key]} />
             </ErrorBoundary>
           ))
         ) : stacked ? (
@@ -784,6 +806,7 @@ function HistoryView({ history, fetchInfo, selection: requestedSelection, onSele
               markers={markers}
               sum={selectedFunction === 'all'}
               releases={releaseLines}
+              changes={tooltipChanges}
               pinnedIndex={chartPinned}
               onHover={hoverChart}
               onPin={pinChart}
@@ -806,6 +829,7 @@ function HistoryView({ history, fetchInfo, selection: requestedSelection, onSele
               markers={markers}
               sum={selectedFunction === 'all'}
               releases={releaseLines}
+              changes={tooltipChanges}
               pinnedIndex={chartPinned}
               onHover={hoverChart}
               onPin={pinChart}
@@ -828,6 +852,7 @@ function HistoryView({ history, fetchInfo, selection: requestedSelection, onSele
               markers={markers}
               sum={selectedFunction === 'all'}
               releases={releaseLines}
+              changes={tooltipChanges}
               pinnedIndex={chartPinned}
               onHover={hoverChart}
               onPin={pinChart}

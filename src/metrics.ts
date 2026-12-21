@@ -125,6 +125,13 @@ export function toChartPoints(snapshots: Snapshot[], selectedFunction: string, e
   });
 }
 
+// The change from a previous value to a value, as a percentage of the previous one. null when
+// either is unknown or the previous one is 0: a change from nothing has no percentage. The tables
+// and the chart tooltip both use it, so they always agree.
+export function percentChange(before: number | null, value: number | null): number | null {
+  return value !== null && before !== null && before !== 0 ? ((value - before) / before) * 100 : null;
+}
+
 // One function's measurement in one snapshot, for the drill-down tables.
 export interface FunctionRow {
   commit: string;
@@ -200,13 +207,86 @@ export function functionHistory(snapshots: Snapshot[], name: string, base: Chang
         const before = against.values[key];
         row.base[key] = before;
         row.change[key] = value !== null && before !== null ? value - before : null;
-        row.changePct[key] = value !== null && before !== null && before !== 0 ? ((value - before) / before) * 100 : null;
+        row.changePct[key] = percentChange(before, value);
       }
       row.memoryChangePct = row.memory !== null && against.memory !== null ? ((row.memory - against.memory) / against.memory) * 100 : null;
     }
     previous = row;
   }
   return rows;
+}
+
+// One metric at one snapshot for the chart tooltip: its value and its change since the previous
+// measurement, by the tables' rule (functionHistory): the last snapshot that measured the
+// function, or for the total, the last snapshot with an included function.
+export interface SeriesChange {
+  value: number | null;
+  // The previous measurement; null at the first one. Its value is null when it was incomplete.
+  previous: { value: number | null; commit: string; generatedAt: string } | null;
+  // Snapshots between the two that did not measure it: the previous value is older than the
+  // point before.
+  skipped: number;
+  change: number | null;
+  changePct: number | null;
+  // For the total: the functions that moved it most, largest first, at most MAX_CONTRIBUTORS.
+  contributors: { name: string; change: number }[];
+}
+
+export const MAX_CONTRIBUTORS = 3;
+
+// What one snapshot's point shows in the tooltip.
+export interface PointChanges {
+  commit: string;
+  generatedAt: string;
+  metrics: Record<MetricKey, SeriesChange>;
+}
+
+function topContributors(before: Snapshot, now: Snapshot, key: MetricKey, exclude?: ReadonlySet<string>): SeriesChange['contributors'] {
+  const totals = (snapshot: Snapshot) => {
+    const byName = new Map<string, number>();
+    for (const fn of snapshot.functions) {
+      if (exclude?.has(fn.name)) continue;
+      byName.set(fn.name, (byName.get(fn.name) ?? 0) + (valueOf(fn, key) ?? 0));
+    }
+    return byName;
+  };
+  const a = totals(before);
+  const b = totals(now);
+  return [...new Set([...a.keys(), ...b.keys()])]
+    .map(name => ({ name, change: (b.get(name) ?? 0) - (a.get(name) ?? 0) }))
+    .filter(c => c.change !== 0)
+    .sort((x, y) => Math.abs(y.change) - Math.abs(x.change) || x.name.localeCompare(y.name))
+    .slice(0, MAX_CONTRIBUTORS);
+}
+
+// Every snapshot's tooltip changes for one function, or for 'all' (the total, leaving out
+// `exclude` as the total chart does). Pass the whole history, so the first point of a section
+// still has its previous measurement. One function's values and changes are functionHistory's own.
+export function seriesChanges(snapshots: Snapshot[], scope: string, exclude?: ReadonlySet<string>): PointChanges[] {
+  const rows = scope === 'all' ? null : functionHistory(snapshots, scope);
+  const measured = (snapshot: Snapshot, i: number) =>
+    rows ? rows[i].present : snapshot.functions.some(fn => !exclude?.has(fn.name));
+  let last: number | null = null;
+  return snapshots.map((snapshot, i) => {
+    const metrics = {} as Record<MetricKey, SeriesChange>;
+    const before = last === null ? null : snapshots[last];
+    for (const key of METRIC_KEYS) {
+      const value = rows ? rows[i].values[key] : metricValue(snapshot, 'all', key, exclude);
+      const beforeValue = last === null ? null : rows ? rows[last].values[key] : metricValue(snapshots[last], 'all', key, exclude);
+      const isMeasured = measured(snapshot, i);
+      const known = isMeasured && value !== null && beforeValue !== null;
+      metrics[key] = {
+        value,
+        previous: before && isMeasured ? { value: beforeValue, commit: before.commit_sha, generatedAt: before.generated_at } : null,
+        skipped: last === null || !isMeasured ? 0 : i - last - 1,
+        change: rows ? rows[i].change[key] : known ? value - beforeValue : null,
+        changePct: rows ? rows[i].changePct[key] : known ? percentChange(beforeValue, value) : null,
+        contributors: !rows && known && before ? topContributors(before, snapshot, key, exclude) : [],
+      };
+    }
+    if (measured(snapshot, i)) last = i;
+    return { commit: snapshot.commit_sha, generatedAt: snapshot.generated_at, metrics };
+  });
 }
 
 // Percentage growth between two snapshots above which the regression card alerts (matches core's --max-delta-pct default).

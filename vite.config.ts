@@ -61,6 +61,13 @@ export default defineConfig({
         main: resolve(import.meta.dirname, 'index.html'),
         embed: resolve(import.meta.dirname, 'embed.html'),
       },
+      output: {
+        manualChunks(id) {
+          if (/[\\/]node_modules[\\/]recharts[\\/]/.test(id)) {
+            return 'recharts'
+          }
+        },
+      },
     },
   },
   test: {
