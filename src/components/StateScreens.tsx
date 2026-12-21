@@ -1,12 +1,41 @@
+import { useEffect, useState } from 'react';
 import { AlertTriangle, Clock, RefreshCw, Settings } from 'lucide-react';
-import type { RateLimitError } from '../api';
+import type { LoadProgress, RateLimitError } from '../api';
 import { Time } from './Time';
 
-export function LoadingScreen() {
+export function LoadingScreen({ progress }: { progress?: LoadProgress | null }) {
+  // Progress is shown only when loading takes more than a moment, so fast reads do not blink.
+  const [showProgress, setShowProgress] = useState(false);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setShowProgress(true), 400);
+    return () => window.clearTimeout(timer);
+  }, []);
+  const percent = progress?.total ? Math.min(100, Math.round((progress.received / progress.total) * 100)) : null;
   return (
     <div className="glass-panel flex flex-col items-center justify-center h-80 text-[#00ff9d]">
       <RefreshCw className="w-10 h-10 animate-spin mb-6 text-[#00ff9d]" />
       <p className="text-sm tracking-widest uppercase animate-pulse">Loading the data...</p>
+      {showProgress && (
+        <div role="status" aria-label="Loading progress" className="w-64 mt-4 text-center text-[10px] uppercase text-[#00ff9d]/80">
+          {progress ? (
+            <>
+              <progress
+                className="w-full h-1"
+                value={percent ?? undefined}
+                max={percent !== null ? 100 : undefined}
+                aria-label="History download progress"
+              />
+              <p className="mt-2">
+                {percent !== null
+                  ? `${percent}% of ${Math.round((progress.total ?? 0) / 1024)} KiB`
+                  : `${Math.round(progress.received / 1024)} KiB read`}
+              </p>
+            </>
+          ) : (
+            <p>Still reading the history...</p>
+          )}
+        </div>
+      )}
     </div>
   );
 }

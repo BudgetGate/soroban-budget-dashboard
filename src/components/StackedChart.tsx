@@ -9,6 +9,8 @@ import ChartFullscreen from './ChartFullscreen';
 import { pointIndex, SYNC_ID } from '../chartSync';
 import { exactNumber, METRIC_UNITS, shortNumber } from '../numbers';
 import { NumberSettingsContext } from '../numberContext';
+import { ReleaseMarkerLine, ReleaseMarkerList } from './ReleaseMarkers';
+import type { ReleaseMarker } from './ReleaseMarkers';
 
 interface StackedChartProps {
   title: string;
@@ -19,6 +21,7 @@ interface StackedChartProps {
   pinnedIndex: number | null;
   onHover: (index: number | null) => void;
   onPin: (index: number) => void;
+  releases?: ReleaseMarker[];
 }
 
 const COLORS = ['#00ff9d', '#ff0080', '#00b3ff', '#ffd400', '#b266ff', '#ff8a00'];
@@ -30,11 +33,23 @@ const TEXTURES = ['', 'M0 8L8 0', 'M0 4H8', 'M4 0V8', 'M0 8L8 0M0 0L8 8', 'M3 3h
 // Larger labels on the full screen, so they can be read from across a room.
 const axisTick = (large: boolean) => ({ fill: '#00ff9d', fontSize: large ? 14 : 10, fontFamily: 'monospace' });
 
-function StackedChart({ title, unit, metric, snapshots, pinnedIndex, onHover, onPin }: StackedChartProps) {
+function StackedChart({ title, unit, metric, snapshots, pinnedIndex, onHover, onPin, releases }: StackedChartProps) {
   const [openOther, setOpenOther] = useState(false);
   const settings = useContext(NumberSettingsContext);
   const numberUnit = METRIC_UNITS[metric];
   const { parts, rows, grouped } = useMemo(() => stackedSeries(snapshots, metric, openOther), [snapshots, metric, openOther]);
+  const releaseLines = useMemo(() => {
+    if (!releases || releases.length === 0) return [];
+    return rows.flatMap((row, i) => {
+      const rowCommit = row.commit.toLowerCase();
+      if (rowCommit === '') return [];
+      const marker = releases.find(r => {
+        const c = r.commit.toLowerCase();
+        return c === rowCommit || c.startsWith(rowCommit) || rowCommit.startsWith(c);
+      });
+      return marker ? [{ marker, x: row.commit, slot: i }] : [];
+    });
+  }, [releases, rows]);
   // Pattern ids are page-wide, and useId's characters are not all valid in url(#...).
   const idPrefix = `stack-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
   const reported = rows.some(row => parts.some(p => typeof row[p.key] === 'number'));
@@ -93,6 +108,9 @@ function StackedChart({ title, unit, metric, snapshots, pinnedIndex, onHover, on
                 allowEscapeViewBox={{ x: false, y: false }}
                 isAnimationActive={false}
               />
+              {releaseLines.map(r => (
+                <ReleaseMarkerLine key={`release-${r.marker.commit}-${r.x}`} x={r.x} names={r.marker.names} slot={r.slot} />
+              ))}
               {pinnedIndex !== null && rows[pinnedIndex] && (
                 // shortcut: positioned by commit label, as in MetricChart.
                 <ReferenceLine x={rows[pinnedIndex].commit} stroke="#ffffff" strokeWidth={2} ifOverflow="hidden" />
@@ -108,6 +126,7 @@ function StackedChart({ title, unit, metric, snapshots, pinnedIndex, onHover, on
         <p className="text-xs text-[#00ff9d]/60 uppercase">Not reported in these snapshots.</p>
       )}
       </ChartFullscreen>
+      <ReleaseMarkerList title={`${title} by function`} markers={releaseLines.map(r => r.marker)} />
       {grouped.length > 0 && (
         <p className="text-[10px] text-[#00ff9d]/60 uppercase mt-4 flex flex-wrap items-center gap-3">
           <span>{openOther ? `Shown one by one: ${grouped.join(', ')}.` : `Other: ${grouped.join(', ')}.`}</span>
