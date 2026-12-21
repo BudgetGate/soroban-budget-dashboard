@@ -10,6 +10,7 @@
 .github/screenshots/mobile-cards-320.png
 .github/screenshots/mobile-cards-390.png
 .github/screenshots/mobile-cards-768.png
+.github/screenshots/multi-history-overview.png
 .github/screenshots/overview.png
 .github/screenshots/percent-change.png
 .github/screenshots/snapshot-order-after.png
