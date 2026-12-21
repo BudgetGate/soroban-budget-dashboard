@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { fetchSnapshotHistory, githubFetchInfo, RateLimitError } from './api';
-import type { SnapshotHistory } from './api';
+import { fetchSnapshotHistory, githubFetchInfo, RateLimitError, resolveDataSource, subscribeHistoryProgress } from './api';
+import type { LoadProgress, SnapshotHistory } from './api';
 
 export interface FetchInfo {
   fetchedAt: Date;
@@ -28,7 +28,13 @@ const REFRESHING: RefreshState = { status: 'refreshing' };
 
 function loadedState(source: string, history: SnapshotHistory): HistoryState {
   if (history.snapshots.length === 0) return { status: 'empty' };
-  return { status: 'ready', history, fetchInfo: source.startsWith('github://') ? githubFetchInfo(source) : null };
+  let resolved = source;
+  try {
+    resolved = resolveDataSource(source);
+  } catch {
+    // An invalid source fails inside fetchSnapshotHistory and never reaches this state.
+  }
+  return { status: 'ready', history, fetchInfo: resolved.startsWith('github://') ? githubFetchInfo(resolved) : null };
 }
 
 function failedState(error: unknown): HistoryState {
@@ -49,6 +55,8 @@ function useHistoryRequest(initial: { source: string } | null) {
   const [result, setResult] = useState<{ request: object; state: HistoryState; at: Date } | null>(null);
   // The last history that loaded, for as long as its source is the current one.
   const [loaded, setLoaded] = useState<Loaded | null>(null);
+  // Download progress while the current request reads its body (#110).
+  const [progress, setProgress] = useState<LoadProgress | null>(null);
 
   useEffect(() => {
     if (!request) return;
@@ -56,23 +64,35 @@ function useHistoryRequest(initial: { source: string } | null) {
     const finish = (state: HistoryState) => {
       if (!current) return;
       const at = new Date();
+      setProgress(null);
       setResult({ request, state, at });
       if (state.status === 'ready') setLoaded({ source: request.source, state, loadedAt: at });
       else if (state.status === 'empty') setLoaded(null);
     };
+    let expected = request.source;
+    try {
+      expected = resolveDataSource(request.source);
+    } catch {
+      // An invalid source fails before any bytes are read.
+    }
+    const unsubscribe = subscribeHistoryProgress((source, received, total) => {
+      if (current && source === expected) setProgress({ received, total });
+    });
     fetchSnapshotHistory(request.source).then(
       history => finish(loadedState(request.source, history)),
       (error: unknown) => finish(failedState(error)),
     );
-    return () => { current = false };
+    return () => { current = false; unsubscribe(); };
   }, [request]);
 
   const load = useCallback((source: string) => {
     setLoaded(previous => (previous?.source === source ? previous : null));
+    setProgress(null);
     setRequest({ source });
   }, []);
   const clear = useCallback(() => {
     setLoaded(null);
+    setProgress(null);
     setRequest(null);
   }, []);
 
@@ -90,7 +110,7 @@ function useHistoryRequest(initial: { source: string } | null) {
     refresh = { status: 'failed', error: answer.state.error, failedAt: answer.at, loadedAt: loaded.loadedAt };
     state = loaded.state;
   }
-  return { request, latest, state, refresh, load, clear };
+  return { request, latest, state, refresh, load, clear, progress };
 }
 
 // Loads the history of a source: '' is the sample data, shown first. load() with the same source
@@ -100,10 +120,11 @@ export function useHistory(): {
   source: string;
   state: HistoryState;
   refresh: RefreshState | null;
+  progress: LoadProgress | null;
   load: (source: string) => void;
 } {
-  const { request, state, refresh, load } = useHistoryRequest({ source: '' });
-  return { source: request?.source ?? '', state: state ?? LOADING, refresh, load };
+  const { request, state, refresh, load, progress } = useHistoryRequest({ source: '' });
+  return { source: request?.source ?? '', state: state ?? LOADING, refresh, load, progress };
 }
 
 // A second, independent history, empty until a source is loaded: its loading and errors never

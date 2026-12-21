@@ -15,6 +15,8 @@ import { computeAxis, DEFAULT_AXIS_MODE, hasExtremeValue, logUseful } from '../a
 import type { AxisMode } from '../axis';
 import AxisModeSwitch from './AxisModeSwitch';
 import SeriesLegend from './SeriesLegend';
+import { ReleaseMarkerLine, ReleaseMarkerList } from './ReleaseMarkers';
+import type { ReleaseMarker } from './ReleaseMarkers';
 
 export interface MetricSeries {
   key: string;
@@ -44,6 +46,8 @@ interface MetricChartProps {
   markers?: boolean;
   // The regression limit the rows were marked with; defaults to REGRESSION_LIMIT_PCT.
   regressionLimitPct?: number;
+  // Release tags whose commit is in the history (#137).
+  releases?: ReleaseMarker[];
   // The rows are the sum over all functions, so a marker refers to the sum, not to one function.
   sum?: boolean;
   // The commit chosen for comparison, as an index into data; marked until it is released.
@@ -128,7 +132,7 @@ function describe(data: SeriesRow[], s: MetricSeries, unit: Unit, settings: Numb
   return `${s.name}: ${exactNumber(first[s.key] as number, unit, settings.locale)} at ${first.commit}, ${exactNumber(last[s.key] as number, unit, settings.locale)} at ${last.commit}.`;
 }
 
-function MetricChart({ title, unit, data, series, bases, fitAxis, pinnedIndex, onHover, onPin, mode, chartId, onModeChange, markers = false, sum = false, times, commitNotes, regressionLimitPct = REGRESSION_LIMIT_PCT }: MetricChartProps) {
+function MetricChart({ title, unit, data, series, bases, fitAxis, pinnedIndex, onHover, onPin, mode, chartId, onModeChange, markers = false, sum = false, times, commitNotes, regressionLimitPct = REGRESSION_LIMIT_PCT, releases }: MetricChartProps) {
   const settings = useContext(NumberSettingsContext);
   // The chart's units are the metrics' own: instructions, bytes or entries.
   const numberUnit = unit as Unit;
@@ -169,6 +173,19 @@ function MetricChart({ title, unit, data, series, bases, fitAxis, pinnedIndex, o
   };
   const only = (key: string) => { setRefused(false); setHiddenKeys(new Set(keys.filter(k => k !== key))); };
   const showAll = () => { setRefused(false); setHiddenKeys(new Set()); };
+  // Release lines for tags whose commit is in the data, ordered by where they sit on the chart.
+  const releaseLines = useMemo(() => {
+    if (!releases || releases.length === 0) return [];
+    return data.flatMap((row, i) => {
+      const rowCommit = row.commit.toLowerCase();
+      if (rowCommit === '') return [];
+      const marker = releases.find(r => {
+        const c = r.commit.toLowerCase();
+        return c === rowCommit || c.startsWith(rowCommit) || rowCommit.startsWith(c);
+      });
+      return marker ? [{ marker, x: timed ? times?.[i] ?? row.commit : row.commit, slot: i }] : [];
+    });
+  }, [releases, data, timed, times]);
   // The reader's notes on the commits in the data, with where each sits on the horizontal axis.
   const noted = commitNotes
     ? data.flatMap((point, i) => (commitNotes[point.commit] !== undefined ? [{ commit: point.commit, text: commitNotes[point.commit], x: timed ? times?.[i] : point.commit }] : []))
@@ -325,6 +342,9 @@ function MetricChart({ title, unit, data, series, bases, fitAxis, pinnedIndex, o
                   allowEscapeViewBox={{ x: false, y: false }}
                   isAnimationActive={false}
                 />
+                {releaseLines.map(r => (
+                  <ReleaseMarkerLine key={`release-${r.marker.commit}-${r.x}`} x={r.x} names={r.marker.names} slot={r.slot} />
+                ))}
                 {noted.map(n => (
                   <ReferenceLine key={`note-${n.commit}`} x={n.x} stroke="#ff0080" strokeDasharray="3 3" label={{ value: 'note', position: 'insideTopLeft', fill: '#ff0080', fontSize: 10, fontFamily: 'monospace' }} />
                 ))}
@@ -358,6 +378,7 @@ function MetricChart({ title, unit, data, series, bases, fitAxis, pinnedIndex, o
               </LineChart>
             </ResponsiveContainer>
           </div>
+          <ReleaseMarkerList title={title} markers={releaseLines.map(r => r.marker)} />
           {noted.length > 0 && (
             <ul aria-label={`${title} notes`} className="mt-3 space-y-1 text-[10px] text-[#00ff9d]/80">
               {noted.map(n => <li key={n.commit} className="break-words"><span className="text-[#ff0080] font-bold">Note on {n.commit}:</span> {n.text}</li>)}

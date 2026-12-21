@@ -1987,6 +1987,19 @@ describe('Dashboard App UI Component', () => {
       expect(screen.queryByLabelText(/^NETWORK:/i)).not.toBeInTheDocument();
     });
 
+    it('does not split the history on a snapshot from before core recorded its network', async () => {
+      fetchHistory.mockResolvedValue({
+        snapshots: [
+          { ...snapshot('o111111', [fn('mint', 100)]), network: 'testnet', generated_at: '' },
+          { ...snapshot('m111111', [fn('mint', 100)]), network: 'mainnet', generated_at: '2026-08-03T12:00:00Z' },
+        ],
+      });
+      render(<App />);
+      await screen.findByText('Resource use');
+      expect(screen.queryByLabelText(/^NETWORK:/i)).not.toBeInTheDocument();
+      expect(screen.queryByText(/on other networks hidden/i)).not.toBeInTheDocument();
+    });
+
     it('hides snapshots without a recorded network once two networks are present', async () => {
       fetchHistory.mockResolvedValue({ snapshots: [...mixedHistory.snapshots, { ...snapshot('u333333', [fn('mint', 1)]), network: '' }] });
       render(<App />);

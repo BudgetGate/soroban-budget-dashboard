@@ -101,6 +101,108 @@ export class RateLimitError extends Error {
   }
 }
 
+// A history larger than this is refused while it is still loading (#110). A realistic history of
+// 200 snapshots with 50 functions is about 2.2 MB (200 * 50 * ~220 bytes per function entry),
+// so 10 MiB leaves room for longer names and extra fields while keeping the tab responsive.
+export const MAX_HISTORY_BYTES = 10 * 1024 * 1024;
+export const MAX_HISTORY_LABEL = '10 MiB';
+export const DEFAULT_HISTORY_BRANCH = 'budgetgate-history';
+export const DEFAULT_HISTORY_FILE = 'history.json';
+
+// Progress of a history download: bytes received and the total when the server sent one.
+export interface LoadProgress {
+  received: number;
+  total: number | null;
+}
+
+export type ProgressCallback = (received: number, total: number | null) => void;
+
+type ProgressListener = (source: string, received: number, total: number | null) => void;
+const progressListeners = new Set<ProgressListener>();
+
+// Lets the loading screen follow a history download without changing fetchSnapshotHistory's
+// arguments (tests mock that function with the source alone).
+export function subscribeHistoryProgress(listener: ProgressListener): () => void {
+  progressListeners.add(listener);
+  return () => { progressListeners.delete(listener); };
+}
+
+function reportProgress(source: string, onProgress: ProgressCallback | undefined, received: number, total: number | null): void {
+  onProgress?.(received, total);
+  for (const listener of progressListeners) listener(source, received, total);
+}
+
+class HistoryTooLargeError extends Error {
+  constructor() {
+    super(`This history is larger than the ${MAX_HISTORY_LABEL} limit (${MAX_HISTORY_BYTES.toLocaleString('en-US')} bytes). A history of 200 snapshots with 50 functions is about 2.2 MB. Use a shorter history: limit the snapshots the Budget Gate Action keeps, or start a new history file.`);
+    this.name = 'HistoryTooLargeError';
+  }
+}
+
+class RepoHistoryNotFoundError extends Error {}
+
+const INVALID_SOURCE_MESSAGE = 'Enter a GitHub repository as owner/repo or https://github.com/owner/repo, a github:// address, or an https:// address to a history.json file.';
+
+// A GitHub repository from owner/repo or https://github.com/owner/repo. Other addresses keep
+// their full form so another branch or file path still works.
+export interface DataSourceResolution {
+  url: string;
+  shorthand: boolean;
+  owner?: string;
+  repo?: string;
+}
+
+function validRepoPart(value: string): boolean {
+  return value !== '.' && value !== '..' && /^[A-Za-z0-9_.-]+$/.test(value);
+}
+
+function repoShorthandUrl(owner: string, repo: string): string {
+  return `github://${owner}/${repo}/${DEFAULT_HISTORY_BRANCH}/${DEFAULT_HISTORY_FILE}`;
+}
+
+// Turns owner/repo and https://github.com/owner/repo into the github:// address of history.json on
+// the budgetgate-history branch (#99). Throws a clear message for input that is neither a repository
+// nor an address.
+export function parseDataSource(input: string): DataSourceResolution {
+  const trimmed = input.trim();
+  if (trimmed === '') return { url: '', shorthand: false };
+  if (trimmed.startsWith('github://')) return { url: trimmed, shorthand: false };
+
+  if (/^https?:\/\//i.test(trimmed)) {
+    let url: URL;
+    try {
+      url = new URL(trimmed);
+    } catch {
+      throw new Error(INVALID_SOURCE_MESSAGE);
+    }
+    if (url.hostname === 'github.com' || url.hostname === 'www.github.com') {
+      const parts = url.pathname.split('/').filter(Boolean);
+      if (parts.length === 2) {
+        const owner = decodeSegment(parts[0]);
+        const repoName = decodeSegment(parts[1].replace(/\.git$/i, ''));
+        if (owner && repoName && validRepoPart(owner) && validRepoPart(repoName)) {
+          const repo = repoName;
+          return { url: repoShorthandUrl(owner, repo), shorthand: true, owner, repo };
+        }
+      }
+    }
+    return { url: trimmed, shorthand: false };
+  }
+
+  if (trimmed.includes('://')) throw new Error(INVALID_SOURCE_MESSAGE);
+  const parts = trimmed.split('/');
+  if (parts.length === 2 && validRepoPart(parts[0]) && validRepoPart(parts[1])) {
+    const [owner, repo] = parts;
+    return { url: repoShorthandUrl(owner, repo), shorthand: true, owner, repo };
+  }
+  throw new Error(INVALID_SOURCE_MESSAGE);
+}
+
+// The URL that fetchSnapshotHistory reads.
+export function resolveDataSource(input: string): string {
+  return parseDataSource(input).url;
+}
+
 type HeaderLookup = (name: string) => string | null;
 
 // GitHub signals a rate limit with 403 or 429: x-ratelimit-remaining is 0 for
@@ -272,6 +374,12 @@ function decodeSegment(segment: string): string | null {
 // Any other source has no repository to link to, so it returns null; a repo is never guessed.
 export function githubRepoFromUrl(dataSourceUrl: string): GithubRepo | null {
   if (!dataSourceUrl) return null;
+  try {
+    const parsed = parseDataSource(dataSourceUrl);
+    if (parsed.owner && parsed.repo) return { owner: parsed.owner, repo: parsed.repo };
+  } catch {
+    // Not a shorthand or repository page: check the full GitHub forms below.
+  }
   if (dataSourceUrl.startsWith('github://')) {
     const parts = dataSourceUrl.slice('github://'.length).split('/');
     if (parts.length < 4 || parts[0] === '' || parts[1] === '') return null;
@@ -291,6 +399,44 @@ export function githubRepoFromUrl(dataSourceUrl: string): GithubRepo | null {
   const owner = decodeSegment(parts[0]);
   const repo = decodeSegment(parts[1]);
   return owner && repo ? { owner, repo } : null;
+}
+
+// Reads a response as text while keeping at most MAX_HISTORY_BYTES in memory. The read stops as
+// soon as a chunk crosses the limit, also when the server sent no content-length (#110).
+async function readTextLimited(source: string, response: Response, onProgress?: ProgressCallback): Promise<string> {
+  const declaredHeader = response.headers.get('content-length');
+  const declared = declaredHeader !== null && /^\d+$/.test(declaredHeader) ? Number(declaredHeader) : null;
+  if (declared !== null && declared > MAX_HISTORY_BYTES) throw new HistoryTooLargeError();
+
+  if (!response.body) {
+    const text = await response.text();
+    const received = new TextEncoder().encode(text).byteLength;
+    if (received > MAX_HISTORY_BYTES) throw new HistoryTooLargeError();
+    reportProgress(source, onProgress, received, received);
+    return text;
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let received = 0;
+  let text = '';
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      received += value.byteLength;
+      if (received > MAX_HISTORY_BYTES) {
+        await reader.cancel().catch(() => undefined);
+        throw new HistoryTooLargeError();
+      }
+      text += decoder.decode(value, { stream: true });
+      reportProgress(source, onProgress, received, declared);
+    }
+    text += decoder.decode();
+  } finally {
+    reader.releaseLock();
+  }
+  return text;
 }
 
 // The Contents API address of a file. Each name is encoded, so one with a space, "#" or "?" works.
@@ -319,12 +465,74 @@ export function maxAgeSeconds(cacheControl: string | null | undefined): number {
 
 // When a github:// URL was last fetched, and until when that result is reused.
 export function githubFetchInfo(dataSourceUrl: string): { fetchedAt: Date; freshUntil: Date } | null {
-  const entry = githubCache.get(dataSourceUrl);
+  let key = dataSourceUrl;
+  try {
+    key = resolveDataSource(dataSourceUrl);
+  } catch {
+    // Keep the given key; an invalid source has nothing cached.
+  }
+  const entry = githubCache.get(key);
   return entry ? { fetchedAt: new Date(entry.fetchedAt), freshUntil: new Date(entry.freshUntil) } : null;
 }
 
 export function clearGithubCache(): void {
   githubCache.clear();
+  githubTagCache.clear();
+}
+
+export interface GithubTag {
+  name: string;
+  commit: string;
+}
+
+interface GithubTagCacheEntry {
+  tags: GithubTag[];
+  fetchedAt: number;
+  freshUntil: number;
+}
+
+const githubTagCache = new Map<string, GithubTagCacheEntry>();
+
+// Lists a repository's tags with their commit SHAs. Only called when the reader asks for release
+// markers, since an unauthenticated GitHub request costs one of 60 an hour. The result is kept
+// for as long as the response's Cache-Control max-age says it is fresh (#137).
+export async function fetchGithubTags(owner: string, repo: string, now: () => number = Date.now): Promise<GithubTag[]> {
+  const key = `${owner}/${repo}`;
+  const cached = githubTagCache.get(key);
+  if (cached && now() < cached.freshUntil) return cached.tags;
+
+  let response: Response;
+  try {
+    response = await fetch(`https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/tags?per_page=100`, {
+      headers: { Accept: 'application/vnd.github+json' },
+    });
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : String(error);
+    throw new Error(`Could not load release tags: ${message}`);
+  }
+  const body = await response.text();
+  if (!response.ok) {
+    const message = githubErrorMessage(body);
+    throw rateLimitFrom(response.status, name => response.headers.get(name), message)
+      ?? new Error(`Could not load release tags: ${message}`);
+  }
+
+  let data: unknown;
+  try {
+    data = JSON.parse(body);
+  } catch {
+    throw new Error('GitHub did not return a JSON list of release tags.');
+  }
+  if (!Array.isArray(data)) throw new Error('GitHub did not return a JSON list of release tags.');
+  const tags: GithubTag[] = data.flatMap(item => {
+    if (isRecord(item) && typeof item.name === 'string' && isRecord(item.commit) && typeof item.commit.sha === 'string') {
+      return [{ name: item.name, commit: item.commit.sha }];
+    }
+    return [];
+  });
+  const fetchedAt = now();
+  githubTagCache.set(key, { tags, fetchedAt, freshUntil: fetchedAt + maxAgeSeconds(response.headers.get('cache-control')) * 1000 });
+  return tags;
 }
 
 // A URL that serves a web page or another file instead of JSON would otherwise surface the
@@ -337,8 +545,9 @@ function parseJson(text: string): unknown {
   }
 }
 
-export async function fetchSnapshotHistory(dataSourceUrl?: string, now: () => number = Date.now): Promise<SnapshotHistory> {
-  if (!dataSourceUrl) {
+export async function fetchSnapshotHistory(dataSourceUrl?: string, now: () => number = Date.now, onProgress?: ProgressCallback): Promise<SnapshotHistory> {
+  const resolved = parseDataSource(dataSourceUrl ?? '');
+  if (!resolved.url) {
     // No data source yet: show the sample history (the page labels it as sample data)
     return new Promise((resolve) => {
       setTimeout(() => resolve(parseHistory(SAMPLE_HISTORY)), 500);
@@ -347,15 +556,15 @@ export async function fetchSnapshotHistory(dataSourceUrl?: string, now: () => nu
 
   // Handle GitHub API integration
   // Expected format: github://owner/repo/branch/path/to/history.json
-  if (dataSourceUrl.startsWith('github://')) {
-    const parts = dataSourceUrl.replace('github://', '').split('/');
+  if (resolved.url.startsWith('github://')) {
+    const parts = resolved.url.replace('github://', '').split('/');
     if (parts.length >= 4) {
       const owner = parts[0];
       const repo = parts[1];
       const ref = parts[2];
       const path = parts.slice(3).join('/');
 
-      const cached = githubCache.get(dataSourceUrl);
+      const cached = githubCache.get(resolved.url);
       if (cached && now() < cached.freshUntil) return cached.history;
 
       let content: string;
@@ -367,24 +576,31 @@ export async function fetchSnapshotHistory(dataSourceUrl?: string, now: () => nu
         const response = await fetch(contentsUrl(owner, repo, ref, path), {
           headers: { Accept: 'application/vnd.github.v3.raw' },
         });
-        content = await response.text();
         if (!response.ok) {
-          const message = githubErrorMessage(content);
-          throw rateLimitFrom(response.status, name => response.headers.get(name), message) ?? new Error(message);
+          const message = githubErrorMessage(await response.text());
+          const rateLimit = rateLimitFrom(response.status, name => response.headers.get(name), message);
+          if (rateLimit) throw rateLimit;
+          if (resolved.shorthand && response.status === 404) {
+            throw new RepoHistoryNotFoundError(
+              `No ${DEFAULT_HISTORY_FILE} was found in ${owner}/${repo} on branch "${DEFAULT_HISTORY_BRANCH}". The Budget Gate Action writes this file there when history-branch is ${DEFAULT_HISTORY_BRANCH}: run the Action on that repository to create the branch and file, or use github://${owner}/${repo}/<branch>/<path> for another branch or path.`,
+            );
+          }
+          throw new Error(message);
         }
         // A file arrives with the raw media type; a directory still arrives as its JSON listing.
         if (/^application\/json\b/i.test(response.headers.get('content-type') ?? '')) {
           throw new Error('Not a valid file');
         }
         cacheControl = response.headers.get('cache-control');
+        content = await readTextLimited(resolved.url, response, onProgress);
       } catch (error: unknown) {
-        if (error instanceof RateLimitError) throw error;
+        if (error instanceof RateLimitError || error instanceof RepoHistoryNotFoundError) throw error;
         const message = error instanceof Error ? error.message : String(error);
         throw new Error(`GitHub API fetch failed: ${message}`);
       }
       const history = parseHistory(parseJson(content));
       const fetchedAt = now();
-      githubCache.set(dataSourceUrl, { history, fetchedAt, freshUntil: fetchedAt + maxAgeSeconds(cacheControl) * 1000 });
+      githubCache.set(resolved.url, { history, fetchedAt, freshUntil: fetchedAt + maxAgeSeconds(cacheControl) * 1000 });
       return history;
     } else {
       throw new Error('Invalid github:// URL format. Expected github://owner/repo/branch/path');
@@ -392,7 +608,7 @@ export async function fetchSnapshotHistory(dataSourceUrl?: string, now: () => nu
   }
 
   // Standard fetch for normal URLs
-  const response = await fetch(dataSourceUrl);
+  const response = await fetch(resolved.url);
   if (!response.ok) {
     const rateLimit = rateLimitFrom(response.status, name => response.headers.get(name), response.statusText);
     if (rateLimit) throw rateLimit;
@@ -400,5 +616,5 @@ export async function fetchSnapshotHistory(dataSourceUrl?: string, now: () => nu
     const status = response.statusText ? `HTTP ${response.status} ${response.statusText}` : `HTTP ${response.status}`;
     throw new Error(`Failed to fetch history: ${status}`);
   }
-  return parseHistory(parseJson(await response.text()));
+  return parseHistory(parseJson(await readTextLimited(resolved.url, response, onProgress)));
 }
