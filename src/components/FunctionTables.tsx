@@ -1,4 +1,4 @@
-import { memo, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { memo, useContext, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { ReactNode } from 'react';
 import { ArrowLeft, ChevronLeft, ChevronRight, ListTree, History, X } from 'lucide-react';
 import type { GithubRepo } from '../api';
@@ -24,12 +24,178 @@ import { helpFor } from '../metricHelp';
 import type { MetricHelp } from '../metricHelp';
 import { useI18n } from '../i18n';
 import type { Translate } from '../i18n';
+import { nextSort, parseStoredSort, sortHistoryRows, sortSummaries } from '../tableSort';
+import type { HistorySortKey, MetricSortBy, SortSpec, SortState, SummarySortKey } from '../tableSort';
 
 const NOT_IN_LATEST = 'not in latest snapshot';
 const NOT_IN_SNAPSHOT = 'Not in this snapshot';
 const REPEATED_NOTE = 'Name repeated in this snapshot, not measured';
 
 const COLUMNS = METRIC_COLUMNS;
+
+interface SortColumn<K extends string> {
+  key: K;
+  label: string;
+  right?: boolean;
+  help?: MetricHelp;
+}
+
+const SUMMARY_COLUMNS: SortColumn<SummarySortKey>[] = [
+  { key: 'name', label: 'Function' },
+  { key: 'measured', label: 'Measured at' },
+  ...COLUMNS.map(c => ({ ...c, right: true, help: helpFor(c.label) })),
+  { key: 'cap', label: 'Of network cap', right: true, help: helpFor('Of network cap') },
+];
+
+const HISTORY_COLUMNS: SortColumn<HistorySortKey>[] = [
+  { key: 'commit', label: 'Commit' },
+  { key: 'generated', label: 'Generated' },
+  ...COLUMNS.map(c => ({ ...c, right: true, help: helpFor(c.label) })),
+  { key: 'cap', label: 'Of network cap', right: true, help: helpFor('Of network cap') },
+];
+
+const SORT_HINT = 'Select a heading to sort, again to reverse it, a third time for the original order. Shift-click adds another column. Unknown values stay last.';
+
+const controlLabel = 'block text-xs text-accent font-bold uppercase tracking-widest mb-1';
+const toggleClass = (active: boolean) =>
+  `glass-button px-3 py-2 text-xs uppercase whitespace-nowrap ${active ? 'bg-accent/20 underline' : 'opacity-70'}`;
+
+function sortStorageKey(sourceKey: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < sourceKey.length; i++) {
+    hash ^= sourceKey.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return `soroban-budget-dashboard:function-sort:${(hash >>> 0).toString(16)}-${sourceKey.length}`;
+}
+
+function readStoredSort(sourceKey: string): SortState<SummarySortKey> {
+  try {
+    return parseStoredSort(window.localStorage.getItem(sortStorageKey(sourceKey)), SUMMARY_COLUMNS.map(c => c.key));
+  } catch {
+    return { sort: [], metricBy: 'value' };
+  }
+}
+
+const QUICK_FILTERS = [
+  { value: 'rose', label: 'CPU rose' },
+  { value: 'fell', label: 'CPU fell' },
+  { value: 'missing', label: 'Not in latest snapshot' },
+] as const;
+
+type QuickFilter = (typeof QUICK_FILTERS)[number]['value'] | '';
+
+function matchesQuickFilter(summary: FunctionSummary, filter: QuickFilter): boolean {
+  const change = summary.latest.changePct.cpu_instructions;
+  if (filter === 'rose') return change !== null && change > 0;
+  if (filter === 'fell') return change !== null && change < 0;
+  if (filter === 'missing') return !summary.inLatestSnapshot;
+  return true;
+}
+
+function SortableHeader<K extends string>({
+  column,
+  label,
+  sort,
+  onSort,
+}: {
+  column: SortColumn<K>;
+  label?: string;
+  sort: SortSpec<K>[];
+  onSort: (key: K, additive: boolean) => void;
+}) {
+  const index = sort.findIndex(spec => spec.key === column.key);
+  const spec = sort[index];
+  return (
+    <th
+      className={`${th} ${column.right ? 'text-right' : ''}`}
+      scope="col"
+      aria-sort={index === 0 && spec ? (spec.direction === 'asc' ? 'ascending' : 'descending') : undefined}
+    >
+      <button
+        type="button"
+        onClick={event => onSort(column.key, event.shiftKey)}
+        className="inline-flex items-center gap-1 uppercase tracking-widest cursor-pointer hover:underline focus-visible:outline focus-visible:outline-accent"
+      >
+        {label ?? column.label}
+        {spec && (
+          <span aria-hidden="true">
+            {spec.direction === 'asc' ? '↑' : '↓'}
+            {sort.length > 1 ? index + 1 : ''}
+          </span>
+        )}
+        {spec && sort.length > 1 && <span className="sr-only">, sort column {index + 1} of {sort.length}</span>}
+      </button>
+      {column.help && <HelpTip help={column.help} />}
+    </th>
+  );
+}
+
+function MetricSortToggle({ metricBy, onChange }: { metricBy: MetricSortBy; onChange: (next: MetricSortBy) => void }) {
+  return (
+    <div>
+      <span className={controlLabel}>Sort metrics by</span>
+      <div className="flex gap-2" role="group" aria-label="Sort metrics by">
+        {([{ value: 'value', label: 'Value' }, { value: 'change', label: 'Change' }] as const).map(option => (
+          <button
+            key={option.value}
+            type="button"
+            aria-pressed={metricBy === option.value}
+            onClick={() => onChange(option.value)}
+            className={toggleClass(metricBy === option.value)}
+          >
+            {option.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function SortSelect<K extends string>({
+  id,
+  label,
+  columns,
+  sort,
+  defaultLabel,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  columns: SortColumn<K>[];
+  sort: SortSpec<K>[];
+  defaultLabel: string;
+  onChange: (next: SortSpec<K>[]) => void;
+}) {
+  const value = sort.length === 1 ? `${sort[0].key}:${sort[0].direction}` : sort.length > 1 ? 'multiple' : '';
+  const handleChange = (next: string) => {
+    if (next === '') return onChange([]);
+    const [key, direction] = next.split(':');
+    const column = columns.find(candidate => candidate.key === key);
+    if (column && (direction === 'asc' || direction === 'desc')) onChange([{ key: column.key, direction }]);
+  };
+  return (
+    <div className="md:hidden">
+      <label htmlFor={id} className={controlLabel}>{label}</label>
+      <select
+        id={id}
+        value={value}
+        onChange={event => handleChange(event.target.value)}
+        className="glass-input text-accent text-xs block w-full p-2 outline-none cursor-pointer font-mono"
+      >
+        <option value="" className="bg-surface">{defaultLabel}</option>
+        {sort.length > 1 && <option value="multiple" className="bg-surface">Multiple columns</option>}
+        {columns.flatMap(column =>
+          (['asc', 'desc'] as const).map(direction => (
+            <option key={`${column.key}:${direction}`} value={`${column.key}:${direction}`} className="bg-surface">
+              {column.label}, {direction === 'asc' ? 'ascending' : 'descending'}
+            </option>
+          )),
+        )}
+      </select>
+    </div>
+  );
+}
 
 // Below this width each table row becomes a card, so a reader on a phone reads labelled values
 // down the page instead of scrolling sideways. Matches Tailwind's `sm` breakpoint (40rem).
@@ -336,6 +502,8 @@ function SummaryTable({
   showMemory,
   context,
   mode,
+  sort,
+  onSort,
 }: {
   summaries: FunctionSummary[];
   onSelect: (name: string) => void;
@@ -346,6 +514,8 @@ function SummaryTable({
   // The metric the trend line shows; null hides the column.
   trendMetric: MetricKey | null;
   mode: ChangeMode;
+  sort: SortSpec<SummarySortKey>[];
+  onSort: (key: SummarySortKey, additive: boolean) => void;
 }) {
   const { t } = useI18n();
   const trendLabel = trendMetric ? t(`metric.${trendMetric}`) : '';
@@ -381,13 +551,13 @@ function SummaryTable({
         <caption className="sr-only">{caption}</caption>
         <thead>
           <tr className="border-b border-accent/20">
-            <th className={th} scope="col">Function</th>
-            <th className={th} scope="col">Measured at</th>
+            <SortableHeader column={SUMMARY_COLUMNS[0]} sort={sort} onSort={onSort} />
+            <SortableHeader column={SUMMARY_COLUMNS[1]} sort={sort} onSort={onSort} />
             <th className={th} scope="col">Cost stability<HelpTip help={STABILITY_HELP} /></th>
             {trendMetric && <th className={`${th} ${trendCell}`} scope="col">Trend, last {TREND_WINDOW}</th>}
-            {COLUMNS.map(c => <th key={c.key} className={`${th} text-right`} scope="col">{c.label}<HelpTip help={helpFor(c.label)!} /></th>)}
+            {COLUMNS.map((c, idx) => <SortableHeader key={c.key} column={SUMMARY_COLUMNS[2 + idx]} sort={sort} onSort={onSort} />)}
             {showMemory && <th className={`${th} text-right`} scope="col">Memory bytes</th>}
-            <th className={`${th} text-right`} scope="col">Of network cap<HelpTip help={helpFor('Of network cap')!} /></th>
+            <SortableHeader column={SUMMARY_COLUMNS[SUMMARY_COLUMNS.length - 1]} sort={sort} onSort={onSort} />
           </tr>
         </thead>
         <tbody>
@@ -455,11 +625,38 @@ function FunctionsTableView({ summaries, onSelect, sourceKey, repo, context, sho
   const [choice, setChoice] = useState(() => ({ sourceKey, separator: readStoredGrouping(sourceKey) }));
   const [trendMetric, setTrendMetric] = useState<MetricKey | null>('cpu_instructions');
   const separator = choice.sourceKey === sourceKey ? choice.separator : readStoredGrouping(sourceKey);
+  const [sortChoice, setSortChoice] = useState(() => ({ sourceKey, ...readStoredSort(sourceKey) }));
+  const { sort, metricBy } = sortChoice.sourceKey === sourceKey ? sortChoice : readStoredSort(sourceKey);
+  const [query, setQuery] = useState('');
+  const [quickFilter, setQuickFilter] = useState<QuickFilter>('');
+  const searchId = useId();
+  const sortSelectId = useId();
+
+  const filtered = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    return summaries.filter(
+      summary => (!needle || summary.name.toLowerCase().includes(needle)) && matchesQuickFilter(summary, quickFilter),
+    );
+  }, [summaries, query, quickFilter]);
 
   const grouped = useMemo(
-    () => (separator ? groupFunctionSummaries(summaries, separator) : null),
-    [summaries, separator],
+    () => (separator ? groupFunctionSummaries(filtered, separator) : null),
+    [filtered, separator],
   );
+
+  const applySort = (next: SortState<SummarySortKey>) => {
+    setSortChoice({ sourceKey, ...next });
+    try {
+      window.localStorage.setItem(sortStorageKey(sourceKey), JSON.stringify(next));
+    } catch {
+      // The sort still applies for this visit when storage is unavailable.
+    }
+  };
+  const handleSort = (key: SummarySortKey, additive: boolean) => applySort({ sort: nextSort(sort, key, additive), metricBy });
+  const clearFilter = () => {
+    setQuery('');
+    setQuickFilter('');
+  };
 
   const handleGroupingChange = (value: string) => {
     const next = GROUPING_OPTIONS.some(option => option.value === value)
@@ -531,8 +728,57 @@ function FunctionsTableView({ summaries, onSelect, sourceKey, repo, context, sho
         </div>
       </div>
 
-      {!grouped ? (
-        <SummaryTable summaries={summaries} onSelect={onSelect} repo={repo} caption="All functions" context={context} showMemory={showMemory} trendMetric={trendMetric} mode={mode} />
+      <div className="flex flex-wrap items-end gap-4 mb-2">
+        <div>
+          <label htmlFor={searchId} className={controlLabel}>Search functions</label>
+          <input
+            id={searchId}
+            type="search"
+            value={query}
+            onChange={event => setQuery(event.target.value)}
+            className="glass-input text-accent text-xs block w-56 p-2 outline-none font-mono"
+          />
+        </div>
+        <div>
+          <span className={controlLabel}>Show only</span>
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Quick filters">
+            {QUICK_FILTERS.map(filter => (
+              <button
+                key={filter.value}
+                type="button"
+                aria-pressed={quickFilter === filter.value}
+                onClick={() => setQuickFilter(quickFilter === filter.value ? '' : filter.value)}
+                className={toggleClass(quickFilter === filter.value)}
+              >
+                {filter.label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <MetricSortToggle metricBy={metricBy} onChange={next => applySort({ sort, metricBy: next })} />
+        <SortSelect
+          id={sortSelectId}
+          label="Sort by"
+          columns={SUMMARY_COLUMNS}
+          sort={sort}
+          defaultLabel="Original order"
+          onChange={next => applySort({ sort: next, metricBy })}
+        />
+      </div>
+      <p role="status" aria-label="Matching functions" aria-live="polite" className="text-xs text-accent/70 mb-1">
+        Showing {filtered.length} of {functionCount(summaries.length, t)}
+      </p>
+      <p className="text-[10px] text-accent/50 mb-4">{SORT_HINT}</p>
+
+      {filtered.length === 0 && summaries.length > 0 ? (
+        <div className="border border-accent/20 px-4 py-6 text-center">
+          <p className="text-xs text-accent/70 mb-3">No functions match this filter.</p>
+          <button type="button" onClick={clearFilter} className="glass-button px-4 py-2 text-xs uppercase">
+            Clear filter
+          </button>
+        </div>
+      ) : !grouped ? (
+        <SummaryTable summaries={sortSummaries(filtered, sort, metricBy)} onSelect={onSelect} repo={repo} caption="All functions" context={context} showMemory={showMemory} trendMetric={trendMetric} mode={mode} sort={sort} onSort={handleSort} />
       ) : (
         <div className="space-y-4">
           {grouped.groups.map(group => (
@@ -541,7 +787,7 @@ function FunctionsTableView({ summaries, onSelect, sourceKey, repo, context, sho
                 <span className="font-bold">{group.name}</span>
                 <span className="text-accent/60"> · {functionCount(group.summaries.length, t)} · {largestChangeText(group, t)}</span>
               </summary>
-              <SummaryTable summaries={group.summaries} onSelect={onSelect} repo={repo} caption={`Functions in ${group.name}`} context={context} showMemory={showMemory} trendMetric={trendMetric} mode={mode} />
+              <SummaryTable summaries={sortSummaries(group.summaries, sort, metricBy)} onSelect={onSelect} repo={repo} caption={`Functions in ${group.name}`} context={context} showMemory={showMemory} trendMetric={trendMetric} mode={mode} sort={sort} onSort={handleSort} />
             </details>
           ))}
           {grouped.ungrouped.length > 0 && (
@@ -550,7 +796,7 @@ function FunctionsTableView({ summaries, onSelect, sourceKey, repo, context, sho
                 <span className="font-bold">{t('tables.ungrouped')}</span>
                 <span className="text-accent/60"> · {functionCount(grouped.ungrouped.length, t)}</span>
               </summary>
-              <SummaryTable summaries={grouped.ungrouped} onSelect={onSelect} repo={repo} caption="Functions without a group" context={context} showMemory={showMemory} trendMetric={trendMetric} mode={mode} />
+              <SummaryTable summaries={sortSummaries(grouped.ungrouped, sort, metricBy)} onSelect={onSelect} repo={repo} caption="Functions without a group" context={context} showMemory={showMemory} trendMetric={trendMetric} mode={mode} sort={sort} onSort={handleSort} />
             </details>
           )}
           {grouped.groups.length === 0 && grouped.ungrouped.length === 0 && (
@@ -695,7 +941,11 @@ interface FunctionHistoryTableProps {
 // Every snapshot's measurement of one function, newest first, so a jump can be traced to its commit.
 function FunctionHistoryTableView({ name, rows, onBack, context, repo, highlightedIndex, pinnedIndex, onOpen, showMemory = false, commitNotes, mode }: FunctionHistoryTableProps) {
   const { t } = useI18n();
-  const newestFirst = [...rows].reverse();
+  const [{ sort, metricBy }, setSortState] = useState<SortState<HistorySortKey>>({ sort: [], metricBy: 'value' });
+  const sortSelectId = useId();
+  const newestFirst = sortHistoryRows([...rows].reverse(), sort, metricBy);
+  const handleSort = (key: HistorySortKey, additive: boolean) =>
+    setSortState({ sort: nextSort(sort, key, additive), metricBy });
   const formats = useColumnFormats(rows);
   const memoryFormat = useMemoryFormat(rows);
   const small = useSmallScreen();
@@ -707,7 +957,7 @@ function FunctionHistoryTableView({ name, rows, onBack, context, repo, highlight
             <History className="w-4 h-4" /> {t('tables.history')} <span className="normal-case">{name}</span>
           </h3>
           <p className="text-[10px] text-accent/50 uppercase">
-            {t('tables.historyNote')}
+            {sort.length === 0 ? t('tables.historyNote') : 'Sorted by the selected column. Changes are against the snapshot chosen above.'}
           </p>
           <p className="text-[10px] text-accent/50 mt-1 max-w-3xl">{t('tables.capNote')}</p>
         </div>
@@ -719,6 +969,18 @@ function FunctionHistoryTableView({ name, rows, onBack, context, repo, highlight
         <TableCopy table={() => historyTable(name, rows)} context={context} />
         <p className="text-[10px] text-accent/50 mt-1">{t('tables.copyNote')}</p>
       </div>
+      <div className="flex flex-wrap items-end gap-4 mb-2">
+        <MetricSortToggle metricBy={metricBy} onChange={next => setSortState({ sort, metricBy: next })} />
+        <SortSelect
+          id={sortSelectId}
+          label={`Sort ${name} history by`}
+          columns={HISTORY_COLUMNS}
+          sort={sort}
+          defaultLabel="Newest first"
+          onChange={next => setSortState({ sort: next, metricBy })}
+        />
+      </div>
+      <p className="text-[10px] text-accent/50 mb-4">{SORT_HINT}</p>
       {small ? (
         <ul aria-label="Snapshots" className="space-y-3 font-mono">
           {newestFirst.map((row, i) => {
@@ -745,11 +1007,11 @@ function FunctionHistoryTableView({ name, rows, onBack, context, repo, highlight
         <table className="w-full border-collapse font-mono">
           <thead>
             <tr className="border-b border-accent/20">
-              <th className={th} scope="col">{t('tables.commit')}</th>
-              <th className={th} scope="col">{t('tables.generated')}</th>
-              {COLUMNS.map(c => <th key={c.key} className={`${th} text-right`} scope="col">{t(`metric.${c.key}`)}<HelpTip help={helpFor(c.label)!} /></th>)}
+              <SortableHeader column={HISTORY_COLUMNS[0]} label={t('tables.commit')} sort={sort} onSort={handleSort} />
+              <SortableHeader column={HISTORY_COLUMNS[1]} label={t('tables.generated')} sort={sort} onSort={handleSort} />
+              {COLUMNS.map((c, idx) => <SortableHeader key={c.key} column={HISTORY_COLUMNS[2 + idx]} label={t(`metric.${c.key}`)} sort={sort} onSort={handleSort} />)}
               {showMemory && <th className={`${th} text-right`} scope="col">{t('tables.memoryBytes')}</th>}
-              <th className={`${th} text-right`} scope="col">{t('tables.ofNetworkCap')}<HelpTip help={helpFor('Of network cap')!} /></th>
+              <SortableHeader column={HISTORY_COLUMNS[HISTORY_COLUMNS.length - 1]} label={t('tables.ofNetworkCap')} sort={sort} onSort={handleSort} />
               <th className={th} scope="col">{t('tables.yourNote')}</th>
             </tr>
           </thead>

@@ -2072,7 +2072,7 @@ describe('copying tables', () => {
     const table = await screen.findByRole('region', { name: 'Functions' });
     fireEvent.click(within(table).getByRole('button', { name: 'Copy the All functions table as Markdown' }));
 
-    expect(await within(table).findByRole('status')).toHaveTextContent('Copied as Markdown.');
+    expect(await within(table).findByRole('status', { name: '' })).toHaveTextContent('Copied as Markdown.');
     const text = writeText.mock.calls[0][0] as string;
     expect(text.split('\n').slice(0, 3)).toEqual([
       '**All functions**',
@@ -2090,11 +2090,11 @@ describe('copying tables', () => {
 
     const table = await screen.findByRole('region', { name: 'Functions' });
     fireEvent.click(within(table).getByRole('button', { name: 'Copy the All functions table as CSV' }));
-    expect(await within(table).findByRole('status')).toHaveTextContent('Copied as CSV.');
+    expect(await within(table).findByRole('status', { name: '' })).toHaveTextContent('Copied as CSV.');
     expect((writeText.mock.calls[0][0] as string).split('\r\n')[1]).toBe('mint,c000002,1100,+10%,0,,0,,not reported,,not reported,,not recorded');
 
     fireEvent.click(within(table).getByRole('button', { name: 'Copy the All functions table as plain text' }));
-    await waitFor(() => expect(within(table).getByRole('status')).toHaveTextContent('Copied as Text.'));
+    await waitFor(() => expect(within(table).getByRole('status', { name: '' })).toHaveTextContent('Copied as Text.'));
     expect(writeText.mock.calls[1][0] as string).toMatch(/^All functions\nSource: built-in sample data/);
   });
 
@@ -2106,7 +2106,7 @@ describe('copying tables', () => {
     const table = await screen.findByRole('region', { name: 'Functions' });
     fireEvent.click(within(table).getByRole('button', { name: 'Copy the All functions table as Markdown' }));
 
-    expect(await within(table).findByRole('status')).toHaveTextContent('The clipboard is blocked here. Select the Markdown text below and copy it by hand.');
+    expect(await within(table).findByRole('status', { name: '' })).toHaveTextContent('The clipboard is blocked here. Select the Markdown text below and copy it by hand.');
     const box = within(table).getByRole('textbox', { name: 'Markdown text to copy' });
     expect((box as HTMLTextAreaElement).value).toMatch(/^\*\*All functions\*\*/);
   });
@@ -2118,7 +2118,7 @@ describe('copying tables', () => {
 
     const table = await screen.findByRole('region', { name: 'Functions' });
     fireEvent.click(within(table).getByRole('button', { name: 'Copy the All functions table as CSV' }));
-    expect(await within(table).findByRole('status')).toHaveTextContent('The clipboard is blocked here.');
+    expect(await within(table).findByRole('status', { name: '' })).toHaveTextContent('The clipboard is blocked here.');
     expect(within(table).getByRole('textbox', { name: 'CSV text to copy' })).toBeInTheDocument();
   });
 

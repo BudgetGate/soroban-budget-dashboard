@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Ask a question
+    url: https://github.com/BudgetGate/soroban-budget-core/discussions
+    about: Questions and ideas go to GitHub Discussions, which live in soroban-budget-core for the whole of Budget Gate. Issues here are for problems with the dashboard and changes to it.
+  - name: Dashboard documentation
+    url: https://budgetgate.github.io/docs/dashboard/
+    about: What the dashboard shows, the data sources it reads, and what its numbers and messages mean.
+  - name: Report a security problem privately
+    url: https://github.com/BudgetGate/soroban-budget-dashboard/security/advisories/new
+    about: Please do not open a public issue or pull request for a vulnerability. Include the affected commit, the steps to reproduce it, and what an attacker could do with it.

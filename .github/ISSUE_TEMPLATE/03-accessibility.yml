@@ -1,0 +1,138 @@
+name: Accessibility problem
+description: Part of the dashboard cannot be reached, read, heard or operated, or is hard to use.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Charts must be readable without colour alone, and every state has a
+        screen. If something falls short of that, it is a bug, and this is
+        the form for it.
+
+        You do not need to know the name of a rule or a WCAG criterion, and
+        you do not need to say anything about yourself. What helps is the
+        technology you used, the steps you took, and what you expected.
+
+        This issue is public. Do not post an address that contains a user
+        name, a password or a token, including in a picture or a recording.
+
+  - type: textarea
+    id: barrier
+    attributes:
+      label: What is the barrier?
+      description: What you could not do, reach, read or hear, or what took far more effort than it should.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: page-area
+    attributes:
+      label: Part of the page
+      options:
+        - Data source box or the recent sources list
+        - Charts
+        - Functions or History table
+        - Cards or trend alerts
+        - Loading, empty, error or rate-limited screen
+        - Header, links or navigation
+        - The whole page
+        - Somewhere else
+    validations:
+      required: true
+
+  - type: input
+    id: assistive-technology
+    attributes:
+      label: Assistive technology, or how you were using the page
+      description: Name and version if you know them. Keyboard only, browser zoom, high contrast, reduced motion and "none, the text is too small to read" are all useful answers.
+      placeholder: "NVDA 2024.4, or VoiceOver on iOS 18, or keyboard only, or 200% zoom"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: where-seen
+    attributes:
+      label: Where did you see it?
+      description: The dashboard has no releases, so this stands in for a version. Mention the commit in your description if you built it yourself.
+      options:
+        - The live site, budgetgate-dashboard.vercel.app
+        - A pull request preview on Vercel
+        - A local development server (npm run dev)
+        - A local or self-hosted production build
+    validations:
+      required: true
+
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and operating system
+      description: The same screen reader can behave differently in another browser, so please give both, with versions.
+      placeholder: "Firefox 133 on Windows 11"
+    validations:
+      required: true
+
+  - type: input
+    id: screen-size
+    attributes:
+      label: Screen or window size, and zoom (optional)
+      placeholder: "390 x 844, or 1280 px wide at 200% zoom"
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps you took
+      description: Starting from opening the page. For a keyboard problem, say where focus started and which keys you pressed.
+      placeholder: |
+        1. Open the dashboard with the sample data.
+        2. Press Tab until the Functions table.
+        3. ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened instead
+      description: What was announced, where focus went or was lost, what was not visible, or which control could not be operated. Copy an announcement as closely as you can.
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+      description: What you expected to hear, reach, see or be able to do at that point. For a chart, say which numbers you needed from it.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: source-kind
+    attributes:
+      label: Kind of data source
+      description: Sample data is the easiest for us to reproduce, so say if the problem shows there too.
+      options:
+        - Built-in sample data (no address entered)
+        - An https:// address that returns JSON
+        - A github://owner/repo/branch/path address
+        - A file served over http://localhost
+        - It does not depend on the data, or not sure
+    validations:
+      required: true
+
+  - type: input
+    id: criterion
+    attributes:
+      label: WCAG criterion, if you know it (optional)
+      placeholder: "1.4.1 Use of Color, or 2.4.7 Focus Visible"
+
+  - type: textarea
+    id: screenshot
+    attributes:
+      label: Picture or recording (optional)
+      description: Drag a screenshot into this box, or paste one, if it shows the problem. A description is enough on its own. Cover any private address first.
+
+  - type: textarea
+    id: workaround
+    attributes:
+      label: Workaround, if you found one (optional)
+      description: Another route to the same numbers, if there is one. It tells us how blocking this is.

@@ -1,0 +1,138 @@
+name: Bug report
+description: The dashboard does not load, crashes, or behaves in a way it should not.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        If the page loads but a number is wrong, use **Wrong numbers** instead.
+        If you cannot reach, read or operate part of the page with a keyboard or
+        assistive technology, use **Accessibility problem**.
+
+        Do not report a security problem here. Report it privately through
+        [GitHub private vulnerability reporting](https://github.com/BudgetGate/soroban-budget-dashboard/security/advisories/new),
+        as [SECURITY.md](https://github.com/BudgetGate/soroban-budget-dashboard/blob/main/SECURITY.md) describes.
+
+        This issue is public. Do not post a source address, or any other URL,
+        that contains a user name, a password or a token, and do not paste a
+        token itself. Remove the query string (everything after `?`) if you
+        are not sure what it contains. The kind of source is usually enough.
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What you saw, in plain terms. Name the part of the page if you can, such as the data source box, a chart, a table or an error screen.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce it
+      description: The shortest sequence that shows the problem, starting from opening the page. Say whether it happens every time.
+      placeholder: |
+        1. Open the dashboard.
+        2. Enter a github:// source and load it.
+        3. Select a function in the Functions table.
+        4. ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect to happen?
+    validations:
+      required: true
+
+  - type: textarea
+    id: message
+    attributes:
+      label: Message shown
+      description: >-
+        Copy the error or other message exactly as the page showed it, including
+        any status code, snapshot name or time to try again. Write "No message"
+        if the page showed none. Remove any token or password before posting.
+      placeholder: "Failed to fetch history: HTTP 404"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: source-kind
+    attributes:
+      label: Kind of data source
+      description: What was in the DATASOURCE_URL box, without giving the address itself.
+      options:
+        - Built-in sample data (no address entered)
+        - An https:// address that returns JSON
+        - A github://owner/repo/branch/path address
+        - A file served over http://localhost
+        - Something else, or not sure
+    validations:
+      required: true
+
+  - type: input
+    id: source-address
+    attributes:
+      label: Public source address (optional)
+      description: >-
+        Only if the source is public and the address holds no user name, password
+        or token. Leave this empty for anything private; the kind of source above
+        and the message are often enough to start from.
+      placeholder: "https://raw.githubusercontent.com/<owner>/<repo>/budgetgate-history/history.json"
+
+  - type: dropdown
+    id: where-seen
+    attributes:
+      label: Where did you see it?
+      description: The dashboard has no releases, so this stands in for a version. Mention the commit in your description if you built it yourself.
+      options:
+        - The live site, budgetgate-dashboard.vercel.app
+        - A pull request preview on Vercel
+        - A local development server (npm run dev)
+        - A local or self-hosted production build
+    validations:
+      required: true
+
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and operating system
+      description: Versions matter. A message can differ between browsers, and so can layout and storage behaviour.
+      placeholder: "Firefox 133 on Windows 11, or Safari 18 on iOS 18"
+    validations:
+      required: true
+
+  - type: input
+    id: screen-size
+    attributes:
+      label: Screen or window size
+      description: The window width if you know it, otherwise the device. Add the browser zoom if it was not 100%.
+      placeholder: "390 x 844, or a 1280 px wide desktop window at 100% zoom"
+    validations:
+      required: true
+
+  - type: textarea
+    id: screenshot
+    attributes:
+      label: Picture of the problem
+      description: >-
+        Drag a screenshot into this box, or paste one, if the problem can be seen.
+        Crop or cover anything private first, including a source address that
+        contains a token. For a layout problem, a picture at the size above is
+        worth more than a description of it.
+
+  - type: textarea
+    id: console
+    attributes:
+      label: Browser console errors (optional)
+      description: Anything in the developer console at the time, copied as text. Remove tokens and private addresses.
+
+  - type: checkboxes
+    id: before-posting
+    attributes:
+      label: Before posting
+      options:
+        - label: I have removed passwords, tokens and private addresses from this report, including from any picture.
+          required: true

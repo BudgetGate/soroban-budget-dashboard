@@ -184,6 +184,19 @@ describe('fetchSnapshotHistory', () => {
     clearGithubCache();
   });
 
+  it('returns the sample history without a made-up wait', async () => {
+    vi.useFakeTimers();
+    try {
+      const history = fetchSnapshotHistory();
+      // Nothing scheduled, and it settles with no time passing at all.
+      expect(vi.getTimerCount()).toBe(0);
+      await expect(history).resolves.toMatchObject({ snapshots: expect.any(Array) });
+      expect((await history).snapshots.length).toBeGreaterThan(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('turns a rate-limited fetch into a RateLimitError', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('{}', {
       status: 403,

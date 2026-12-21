@@ -692,9 +692,7 @@ export async function fetchSnapshotHistory(dataSourceUrl?: string, now: () => nu
   const resolved = parseDataSource(dataSourceUrl ?? '');
   if (!resolved.url) {
     // No data source yet: show the sample history (the page labels it as sample data)
-    return new Promise((resolve) => {
-      setTimeout(() => resolve(parseHistory(SAMPLE_HISTORY)), 500);
-    });
+    return parseHistory(SAMPLE_HISTORY);
   }
 
   const read = await readSourceJson(dataSourceUrl ?? '', now, onProgress);

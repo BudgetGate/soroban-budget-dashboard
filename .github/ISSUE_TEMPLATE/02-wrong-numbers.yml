@@ -1,0 +1,166 @@
+name: Wrong numbers
+description: The page loads, but a chart, table, card or alert shows a number you believe is wrong.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The dashboard measures nothing itself. It reads snapshots written by
+        [soroban-budget-core](https://github.com/BudgetGate/soroban-budget-core),
+        usually appended to `history.json` by the
+        [GitHub Action](https://github.com/BudgetGate/soroban-budget-action),
+        and it works out sums, change percentages, the regression card and the
+        trend alerts from them. A wrong number can therefore come from core,
+        from the Action, or from this dashboard.
+
+        The questions below are how we tell which. The most useful one is
+        whether the file itself already holds the wrong value. If you cannot
+        check, say so; that is still an answer.
+
+        This issue is public. Paste only the snapshots and functions that
+        matter, and do not post an address that contains a user name, a
+        password or a token. Report a security problem privately instead,
+        through [GitHub private vulnerability reporting](https://github.com/BudgetGate/soroban-budget-dashboard/security/advisories/new).
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: Which number is wrong, and where?
+      description: Name the chart, table column, card or alert, and the metric, such as CPU instructions, ledger read bytes, footprint entries, pct_of_network_cap, or a change percentage.
+    validations:
+      required: true
+
+  - type: input
+    id: function-and-commit
+    attributes:
+      label: Function and commit
+      description: The function, or "all functions summed", and the commit or commits involved. A change percentage needs both commits.
+      placeholder: "bump, commits cedf1c2 and e7497a4"
+    validations:
+      required: true
+
+  - type: textarea
+    id: displayed
+    attributes:
+      label: What the dashboard displayed
+      description: The value exactly as shown, with its unit and any change percentage, note or alert text beside it. Say "not reported", "not recorded" or "a gap in the chart" if that is what you saw.
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected, and why
+      description: The value you expected and where it comes from, such as core's own output for that commit, the Action log, or your own arithmetic from the two snapshots. Show the arithmetic if the number is worked out rather than read.
+    validations:
+      required: true
+
+  - type: textarea
+    id: snapshot-values
+    attributes:
+      label: Values in the snapshot
+      description: >-
+        The relevant part of history.json or the snapshot, copied rather than
+        retyped: the function's entry in each snapshot involved, with that
+        snapshot's schema_version, generated_at and commit. Keep nulls, zeros
+        and repeated function names as they are; they are often the whole story.
+        Trim the rest, and remove anything private.
+      render: json
+    validations:
+      required: true
+
+  - type: dropdown
+    id: where-it-goes-wrong
+    attributes:
+      label: Where does the number first go wrong?
+      description: Compare the file with the page if you can. This decides whether the fix belongs in core, in the Action or here.
+      options:
+        - The value in history.json, or in the snapshot, is already wrong
+        - The snapshot looks right, but the dashboard shows something else
+        - The snapshot holds a repeated function name, a missing or null value, or an entry I did not expect
+        - The snapshot values are right, but a number the dashboard works out is wrong (a sum, a change percentage, the regression card or a trend alert)
+        - I have not checked the file, or I cannot tell
+    validations:
+      required: true
+
+  - type: dropdown
+    id: producer
+    attributes:
+      label: What wrote the snapshots?
+      options:
+        - The GitHub Action, appending to history.json on a history branch
+        - soroban-budget-core, run locally or in another workflow
+        - The dashboard's built-in sample data
+        - Something else, or not known
+    validations:
+      required: true
+
+  - type: dropdown
+    id: schema-version
+    attributes:
+      label: schema_version, if known
+      options:
+        - "1.0"
+        - "2.0"
+        - A mixture, or another value
+        - Not known
+    validations:
+      required: true
+
+  - type: dropdown
+    id: source-kind
+    attributes:
+      label: Kind of data source
+      description: What was in the DATASOURCE_URL box, without giving the address itself. Caching differs by kind, so this can explain a stale number.
+      options:
+        - Built-in sample data (no address entered)
+        - An https:// address that returns JSON
+        - A github://owner/repo/branch/path address
+        - A file served over http://localhost
+        - Something else, or not sure
+    validations:
+      required: true
+
+  - type: dropdown
+    id: where-seen
+    attributes:
+      label: Where did you see it?
+      description: The dashboard has no releases, so this stands in for a version. Mention the commit in your description if you built it yourself.
+      options:
+        - The live site, budgetgate-dashboard.vercel.app
+        - A pull request preview on Vercel
+        - A local development server (npm run dev)
+        - A local or self-hosted production build
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: already-checked
+    attributes:
+      label: What have you already checked?
+      description: Tick only what you did. An empty list is fine.
+      options:
+        - label: I opened history.json, or the snapshot, directly and read the value there.
+        - label: I compared the same commit in core's output or in the Action log.
+        - label: The page was not showing the Sample data note.
+        - label: I refreshed after the cache could have expired (a github:// copy is reused while GitHub says it is fresh, and raw.githubusercontent.com may be cached for up to 5 minutes).
+        - label: The function is in the latest snapshot, rather than marked "not in latest snapshot".
+
+  - type: textarea
+    id: screenshot
+    attributes:
+      label: Picture of the number as shown (optional)
+      description: Drag a screenshot into this box, or paste one. Cover any private address first.
+
+  - type: input
+    id: browser
+    attributes:
+      label: Browser, operating system and window size (optional)
+      description: Worth giving when the number looks cut off, rounded or laid out wrongly rather than calculated wrongly.
+      placeholder: "Firefox 133 on Windows 11, 1280 px wide"
+
+  - type: textarea
+    id: anything-else
+    attributes:
+      label: Anything else (optional)
+      description: For example the core or Action version, whether an older history shows the same thing, or a public history we can load ourselves. No tokens or private addresses.
