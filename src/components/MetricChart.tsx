@@ -19,6 +19,7 @@ import AxisModeSwitch from './AxisModeSwitch';
 import SeriesLegend from './SeriesLegend';
 import { ReleaseMarkerLine, ReleaseMarkerList } from './ReleaseMarkers';
 import type { ReleaseMarker } from './ReleaseMarkers';
+import { DENSE_POINTS, lonePoints } from '../chartDensity';
 
 export interface MetricSeries {
   key: string;
@@ -86,12 +87,14 @@ interface DotProps {
   cx?: number;
   cy?: number;
   payload?: SeriesRow;
+  index?: number;
 }
 
 // The dot of a point: a circle, or a diamond with a white outline where the metric rose above the
-// limit, so the marker differs by shape and not only by color.
-function pointDot(s: MetricSeries, markers: boolean, radius: number) {
-  return function PointDot({ cx, cy, payload }: DotProps) {
+// limit, so the marker differs by shape and not only by color. In a dense chart `lone` holds the
+// only rows that keep a plain circle (see lonePoints); the others draw nothing but their line.
+function pointDot(s: MetricSeries, markers: boolean, radius: number, lone?: ReadonlySet<number>) {
+  return function PointDot({ cx, cy, payload, index }: DotProps) {
     if (typeof cx !== 'number' || typeof cy !== 'number') return <g />;
     if (markers && riseOf(payload, s.key) !== null) {
       const r = MARKER_RADIUS + radius - 4;
@@ -105,6 +108,7 @@ function pointDot(s: MetricSeries, markers: boolean, radius: number) {
         />
       );
     }
+    if (lone && (index === undefined || !lone.has(index))) return null;
     return <circle cx={cx} cy={cy} r={radius} fill={s.color} />;
   };
 }
@@ -165,6 +169,11 @@ function MetricChart({ title, unit, data, series, bases, fitAxis, pinnedIndex, o
   const last = timed ? times[times.length - 1] : 0;
   const ticks = useMemo(() => (timed ? timeTicks(first, last) : undefined), [timed, first, last]);
   const relative = bases !== undefined;
+  // A dense chart (#62) draws no dot per snapshot and no line animation, which draws every dot again
+  // on each frame. A regression diamond and a value between gaps keep their mark; the pointer's dot
+  // and the tooltip still give every value.
+  const dense = rows.length > DENSE_POINTS;
+  const loneByKey = useMemo(() => (dense ? new Map(series.map(s => [s.key, lonePoints(data, s.key)])) : null), [dense, data, series]);
   // Lines the reader hid by choosing them in the legend, kept by series key, so the choice stays
   // when another function is selected. If the keys no longer match any current series (another
   // set of functions), every line is shown: the last visible line cannot be hidden.
@@ -385,20 +394,26 @@ function MetricChart({ title, unit, data, series, bases, fitAxis, pinnedIndex, o
                     label={{ value: '0% no change', position: 'insideTopRight', fill: 'var(--ink)', fontSize: 10, fontFamily: 'monospace' }}
                   />
                 )}
-                {series.map(s => (
-                  <Line
-                    key={s.key}
-                    type="step"
-                    dataKey={s.key}
-                    name={s.name}
-                    hide={hidden.has(s.key)}
-                    stroke={s.color}
-                    strokeWidth={2}
-                    strokeDasharray={s.dash}
-                    dot={pointDot(s, markers, 4)}
-                    activeDot={pointDot(s, markers, 5)}
-                  />
-                ))}
+                {series.map(s => {
+                  const lone = loneByKey?.get(s.key);
+                  // A dense series with nothing to mark gets no dots at all, so Recharts skips them.
+                  const dots = !lone || lone.size > 0 || (markers && data.some(row => riseOf(row, s.key) !== null));
+                  return (
+                    <Line
+                      key={s.key}
+                      type="step"
+                      dataKey={s.key}
+                      name={s.name}
+                      hide={hidden.has(s.key)}
+                      stroke={s.color}
+                      strokeWidth={2}
+                      strokeDasharray={s.dash}
+                      dot={dots ? pointDot(s, markers, 4, lone) : false}
+                      activeDot={pointDot(s, markers, 5)}
+                      isAnimationActive={!dense}
+                    />
+                  );
+                })}
               </LineChart>
             </ResponsiveContainer>
           </div>
