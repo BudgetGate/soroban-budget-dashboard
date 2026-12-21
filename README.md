@@ -95,6 +95,24 @@ The history is served to anyone with its URL, and the dashboard has no token. Ea
 - Anyone who can read the URL can see which commits and functions you measure.
 - Serve only `history.json` (and `public/` when you use Pages), not your whole repository or CI workspace.
 
+### Several histories in one project
+
+When a project publishes more than one contract history, put an `index.json` next to the history files and enter *that* URL as the data source. The file is either a list of entries or a version 1 object with an `entries` list:
+
+```json
+{
+  "version": 1,
+  "entries": [
+    { "name": "Token", "path": "token/history.json" },
+    { "name": "AMM", "path": "amm/history.json" }
+  ]
+}
+```
+
+The equivalent `[{ "name": "Token", "path": "token/history.json" }, ...]` is also accepted. `name` is a non-empty label shown on the overview; `path` is a **relative** path to a single history file (the same formats as any other data source: a history, a single snapshot, or a list of snapshots). Each path is resolved inside the directory of `index.json`; an absolute address, another host, another scheme (`javascript:`, `data:`, `github://`, …), a protocol-relative address (`//host/…`), a backslash, a query or fragment, or a `..` that escapes that directory is refused. A contract that is missing, unreadable or invalid is shown as unavailable on the overview; it does not stop the other contracts from loading. Choose a contract to see its full charts and tables, then use **All histories** to return to the overview.
+
+The same rules apply to a `github://owner/repo/ref/dir/index.json` source: paths stay inside `dir/` in that repository and ref. Only public histories work; the dashboard still sends no token. The URL must end in `index.json` for the source to be read as an index; nothing else about the data source changes.
+
 <p align="center">
   <img src=".github/screenshots/function-history.png" alt="The history table for deposit_alice, newest first: the same values at every commit from 79c99ec on, with ±0% changes, and &quot;not in this snapshot&quot; for the older commits.">
 </p>
@@ -104,7 +122,7 @@ The history is served to anyone with its URL, and the dashboard has no token. Ea
 
 Each feature in a paragraph; the exact rules are in the [dashboard docs](https://budgetgate.github.io/docs/dashboard/) and the [documentation page](https://budgetgate.github.io/docs/dashboard/documentation).
 
-**Data sources.** A `https://` URL that returns JSON, or `github://owner/repo/branch/path/to/history.json` for a file in a public repository, read through the GitHub API without a token. The file can be a history (an object with a `snapshots` array), a single snapshot, or a JSON array of snapshots, which is ordered by `generated_at`. Snapshots follow core's [`SCHEMA.md`](https://github.com/BudgetGate/soroban-budget-core/blob/main/SCHEMA.md) with `schema_version` `1.0` or `2.0`. To look at a snapshot written locally by core, serve it over `http://localhost` or [run the container](#self-hosting-with-a-container).
+**Data sources.** A `https://` URL that returns JSON, or `github://owner/repo/branch/path/to/history.json` for a file in a public repository, read through the GitHub API without a token. The file can be a history (an object with a `snapshots` array), a single snapshot, or a JSON array of snapshots, which is ordered by `generated_at`. Snapshots follow core's [`SCHEMA.md`](https://github.com/BudgetGate/soroban-budget-core/blob/main/SCHEMA.md) with `schema_version` `1.0` or `2.0`. A source ending in `index.json` lists several histories instead, as described in [Several histories in one project](#several-histories-in-one-project). To look at a snapshot written locally by core, serve it over `http://localhost` or [run the container](#self-hosting-with-a-container).
 
 **Recent sources.** The last 5 sources that loaded are kept in this browser's `localStorage` and offered when the URL box has focus. Addresses with a user name, password or token-like query are never stored. Sources can be removed one by one or all at once.
 

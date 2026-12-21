@@ -1,16 +1,15 @@
 import { useCallback, useEffect, useState } from 'react';
-import { fetchSnapshotHistory, githubFetchInfo, RateLimitError } from './api';
-import type { SnapshotHistory } from './api';
+import { fetchHistorySet, fetchSnapshotHistory, githubFetchInfo, isIndexSource, RateLimitError } from './api';
+import type { ContractLoad, FetchInfo, HistoryIndex, SnapshotHistory } from './api';
 
-export interface FetchInfo {
-  fetchedAt: Date;
-  freshUntil: Date;
-}
+export type { FetchInfo } from './api';
 
 export type HistoryState =
   | { status: 'loading' }
   // At least one snapshot. fetchInfo is null unless the source is a github:// URL.
   | { status: 'ready'; history: SnapshotHistory; fetchInfo: FetchInfo | null }
+  // An index loaded. Each contract has its own state, so a bad one does not hide the rest.
+  | { status: 'index'; index: HistoryIndex; contracts: ContractLoad[]; fetchInfo: FetchInfo | null }
   | { status: 'empty' }
   | { status: 'rate-limited'; error: RateLimitError }
   | { status: 'failed'; error: Error };
@@ -21,14 +20,18 @@ export type RefreshState =
   // loadedAt is when the history still on the page was loaded.
   | { status: 'failed'; error: Error; failedAt: Date; loadedAt: Date };
 
-type ReadyState = Extract<HistoryState, { status: 'ready' }>;
+type KeptState = Extract<HistoryState, { status: 'ready' | 'index' }>;
 
 const LOADING: HistoryState = { status: 'loading' };
 const REFRESHING: RefreshState = { status: 'refreshing' };
 
+function fetchInfoFor(source: string): FetchInfo | null {
+  return source.startsWith('github://') ? githubFetchInfo(source) : null;
+}
+
 function loadedState(source: string, history: SnapshotHistory): HistoryState {
   if (history.snapshots.length === 0) return { status: 'empty' };
-  return { status: 'ready', history, fetchInfo: source.startsWith('github://') ? githubFetchInfo(source) : null };
+  return { status: 'ready', history, fetchInfo: fetchInfoFor(source) };
 }
 
 function failedState(error: unknown): HistoryState {
@@ -38,7 +41,7 @@ function failedState(error: unknown): HistoryState {
 
 interface Loaded {
   source: string;
-  state: ReadyState;
+  state: KeptState;
   loadedAt: Date;
 }
 
@@ -57,13 +60,22 @@ function useHistoryRequest(initial: { source: string } | null) {
       if (!current) return;
       const at = new Date();
       setResult({ request, state, at });
-      if (state.status === 'ready') setLoaded({ source: request.source, state, loadedAt: at });
+      if (state.status === 'ready' || state.status === 'index') setLoaded({ source: request.source, state, loadedAt: at });
       else if (state.status === 'empty') setLoaded(null);
     };
-    fetchSnapshotHistory(request.source).then(
-      history => finish(loadedState(request.source, history)),
-      (error: unknown) => finish(failedState(error)),
-    );
+    if (isIndexSource(request.source)) {
+      fetchHistorySet(request.source).then(
+        set => finish(set.kind === 'index'
+          ? { status: 'index', index: set.index, contracts: set.contracts, fetchInfo: fetchInfoFor(request.source) }
+          : loadedState(request.source, set.history)),
+        (error: unknown) => finish(failedState(error)),
+      );
+    } else {
+      fetchSnapshotHistory(request.source).then(
+        history => finish(loadedState(request.source, history)),
+        (error: unknown) => finish(failedState(error)),
+      );
+    }
     return () => { current = false };
   }, [request]);
 

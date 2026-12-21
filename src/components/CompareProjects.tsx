@@ -39,6 +39,7 @@ function sideStatus(state: HistoryState | null): string | null {
     case 'empty': return 'This history has no snapshots.';
     case 'rate-limited': return `Could not be loaded: ${state.error.message}`;
     case 'failed': return `Could not be loaded: ${state.error.message}`;
+    case 'index': return 'This source is an index of histories.';
     case 'ready': return null;
   }
 }
