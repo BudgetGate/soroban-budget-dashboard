@@ -8,20 +8,18 @@ interface SourceFormProps {
   recentSources: string[];
   onRemoveRecent: (url: string) => void;
   onClearRecent: () => void;
-  busy?: boolean;
-  errorMessage?: string | null;
+  // The data on the page is being loaded again.
+  refreshing: boolean;
 }
 
 // Keeps the URL being typed to itself, so typing re-renders nothing but this form.
-function SourceForm({ onApply, recentSources, onRemoveRecent, onClearRecent, busy = false, errorMessage = null }: SourceFormProps) {
+function SourceForm({ onApply, recentSources, onRemoveRecent, onClearRecent, refreshing }: SourceFormProps) {
   const [url, setUrl] = useState('');
   const [recentOpen, setRecentOpen] = useState(false);
   const [activeRecent, setActiveRecent] = useState(-1);
-  const [dismissedError, setDismissedError] = useState<string | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
   const recentListOpen = recentOpen && recentSources.length > 0;
-  const showError = errorMessage !== null && dismissedError !== errorMessage;
 
   const closeRecent = () => {
     setRecentOpen(false);
@@ -30,13 +28,7 @@ function SourceForm({ onApply, recentSources, onRemoveRecent, onClearRecent, bus
 
   const selectRecentSource = (next: string) => {
     setUrl(next);
-    setDismissedError(errorMessage);
     closeRecent();
-  };
-
-  const submit = () => {
-    if (busy) return;
-    onApply(url);
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -71,70 +63,45 @@ function SourceForm({ onApply, recentSources, onRemoveRecent, onClearRecent, bus
 
   return (
     <div ref={containerRef} className="relative w-full md:w-64">
-      <form
-        className="w-full"
-        onSubmit={(event) => {
-          event.preventDefault();
-          submit();
-        }}
-      >
-        <label htmlFor="datasource-url" className="block text-[10px] font-bold uppercase tracking-widest text-[#00ff9d]/90 mb-1">
-          DATASOURCE_URL
-        </label>
-        <div className={`flex overflow-hidden glass-input w-full shadow-inner ${showError ? 'border-[#ff0080]' : ''}`}>
-          <input
-            id="datasource-url"
-            name="datasource-url"
-            type="text"
-            inputMode="url"
-            autoCapitalize="none"
-            autoCorrect="off"
-            spellCheck={false}
-            placeholder="DATASOURCE_URL"
-            role="combobox"
-            aria-expanded={recentListOpen}
-            aria-controls="recent-data-sources-listbox"
-            aria-autocomplete="list"
-            aria-activedescendant={recentListOpen && activeRecent >= 0 ? `recent-source-${activeRecent}` : undefined}
-            aria-invalid={showError || undefined}
-            aria-describedby={showError ? 'datasource-url-error' : undefined}
-            aria-busy={busy || undefined}
-            autoComplete="off"
-            className="bg-transparent px-4 py-3 outline-none text-xs w-full min-w-0 text-[#00ff9d] placeholder:text-[#00ff9d]/55 font-mono"
-            value={url}
-            onChange={(e) => {
-              setUrl(e.target.value);
-              setDismissedError(errorMessage);
-            }}
-            onFocus={() => {
-              if (recentSources.length > 0) {
-                setRecentOpen(true);
-                setActiveRecent(-1);
-              }
-            }}
-            onBlur={(event) => {
-              const next = event.relatedTarget;
-              if (!(next instanceof Node) || !containerRef.current?.contains(next)) closeRecent();
-            }}
-            onKeyDown={handleKeyDown}
-          />
-          <button
-            type="submit"
-            disabled={busy}
-            className="glass-button px-4 py-3 flex items-center justify-center font-medium border-l border-[#00ff9d]/40 disabled:opacity-50 disabled:cursor-not-allowed shrink-0"
-            aria-label="Refresh Data"
-            aria-busy={busy || undefined}
-          >
-            <RefreshCw className={`w-4 h-4 ${busy ? 'animate-spin' : ''}`} />
-          </button>
-        </div>
-        <p className="text-[10px] text-[#00ff9d]/70 mt-1 uppercase tracking-wide">Press Enter to load. Leave empty for sample data.</p>
-        {showError && (
-          <p id="datasource-url-error" role="alert" className="text-[10px] text-[#ff7ab8] mt-1 leading-relaxed">
-            {errorMessage}
-          </p>
-        )}
-      </form>
+      <div className="flex overflow-hidden glass-input w-full shadow-inner">
+        <input
+          id="data-source-url"
+          type="text"
+          placeholder="Data source URL"
+          aria-label="Data source URL"
+          role="combobox"
+          aria-expanded={recentListOpen}
+          aria-controls="recent-data-sources-listbox"
+          aria-autocomplete="list"
+          aria-activedescendant={recentListOpen && activeRecent >= 0 ? `recent-source-${activeRecent}` : undefined}
+          autoComplete="off"
+          className="bg-transparent px-4 py-3 outline-none text-xs w-full text-[#00ff9d] placeholder:text-[#00ff9d]/30 font-mono"
+          value={url}
+          onChange={(e) => setUrl(e.target.value)}
+          onFocus={() => {
+            if (recentSources.length > 0) {
+              setRecentOpen(true);
+              setActiveRecent(-1);
+            }
+          }}
+          onBlur={(event) => {
+            const next = event.relatedTarget;
+            if (!(next instanceof Node) || !containerRef.current?.contains(next)) closeRecent();
+          }}
+          onKeyDown={handleKeyDown}
+        />
+        <button
+          onClick={() => onApply(url)}
+          className="glass-button px-4 py-3 flex items-center justify-center font-medium border-l border-[#00ff9d]/40"
+          aria-label="Refresh Data"
+        >
+          <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />
+        </button>
+      </div>
+      {/* Out of the flow, so the page does not move when a refresh starts or ends. */}
+      <p role="status" aria-label="Refresh" className="absolute right-0 top-full mt-1 text-[10px] uppercase text-[#00ff9d]/70">
+        {refreshing && 'Refreshing...'}
+      </p>
       {recentListOpen && (
         <div className="absolute left-0 right-0 mt-2 z-50 border border-[#00ff9d]/40 p-2 font-mono shadow-[0_0_20px_rgba(0,255,157,0.15)]" style={{ backgroundColor: '#030303' }}>
           <div className="flex items-center justify-between gap-2 px-2 py-1">

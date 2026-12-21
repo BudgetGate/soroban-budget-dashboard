@@ -1,0 +1,975 @@
+{
+  "snapshots": [
+    {
+      "schema_version": "2.0",
+      "network": "testnet",
+      "generated_at": "2026-10-28T13:18:00Z",
+      "commit_sha": "cedf1c2011ae5bf7b17f8b1a18c709aeeaf1f116",
+      "functions": [
+        {
+          "name": "bump",
+          "fixture_id": "counter_bump",
+          "cpu_instructions": 291573,
+          "memory_bytes": null,
+          "read_bytes": 0,
+          "write_bytes": 80,
+          "read_entries": 3,
+          "write_entries": 1,
+          "pct_of_network_cap": 0.75
+        }
+      ]
+    },
+    {
+      "schema_version": "2.0",
+      "network": "testnet",
+      "generated_at": "2026-10-28T16:57:30Z",
+      "commit_sha": "e7497a4f04f24839bce73995b540d7fd144d3caf",
+      "functions": [
+        {
+          "name": "bump",
+          "fixture_id": "counter_bump",
+          "cpu_instructions": 291573,
+          "memory_bytes": null,
+          "read_bytes": 0,
+          "write_bytes": 80,
+          "read_entries": 3,
+          "write_entries": 1,
+          "pct_of_network_cap": 0.75
+        }
+      ]
+    },
+    {
+      "schema_version": "2.0",
+      "network": "testnet",
+      "generated_at": "2026-10-28T17:51:09Z",
+      "commit_sha": "ed582a4a1d8c44de7d003b1773d111740b50aeae",
+      "functions": [
+        {
+          "name": "bump",
+          "fixture_id": "counter_bump",
+          "cpu_instructions": 291573,
+          "memory_bytes": null,
+          "read_bytes": 0,
+          "write_bytes": 80,
+          "read_entries": 3,
+          "write_entries": 1,
+          "pct_of_network_cap": 0.75
+        }
+      ]
+    },
+    {
+      "schema_version": "2.0",
+      "network": "testnet",
+      "generated_at": "2026-10-29T08:55:29Z",
+      "commit_sha": "86a4a716cef753146d4c75ca64492da7f500fec7",
+      "functions": [
+        {
+          "name": "bump",
+          "fixture_id": "counter_bump",
+          "cpu_instructions": 291573,
+          "memory_bytes": null,
+          "read_bytes": 0,
+          "write_bytes": 80,
+          "read_entries": 3,
+          "write_entries": 1,
+          "pct_of_network_cap": 0.75
+        }
+      ]
+    },
+    {
+      "schema_version": "2.0",
+      "network": "testnet",
+      "generated_at": "2026-10-29T09:49:11Z",
+      "commit_sha": "898c443e01a187b2541aecbb4925d7376e6cbe7b",
+      "functions": [
+        {
+          "name": "bump",
+          "fixture_id": "counter_bump",
+          "cpu_instructions": 291573,
+          "memory_bytes": null,
+          "read_bytes": 0,
+          "write_bytes": 80,
+          "read_entries": 3,
+          "write_entries": 1,
+          "pct_of_network_cap": 0.75
+        }
+      ]
+    },
+    {
+      "schema_version": "2.0",
+      "network": "testnet",
+      "generated_at": "2026-10-29T09:55:49Z",
+      "commit_sha": "5fbacd3190d9e3ed5b44b00d6722ffcfa6d0a158",
+      "functions": [
+        {
+          "name": "bump",
+          "fixture_id": "counter_bump",
+          "cpu_instructions": 291573,
+          "memory_bytes": null,
+          "read_bytes": 0,
+          "write_bytes": 80,
+          "read_entries": 3,
+          "write_entries": 1,
+          "pct_of_network_cap": 0.75
+        }
+      ]
+    },
+    {
+      "schema_version": "2.0",
+      "network": "testnet",
+      "generated_at": "2026-10-29T13:15:43Z",
+      "commit_sha": "26ee457529125ea0a58ec4c390352cb33614df9f",
+      "functions": [
+        {
+          "name": "bump",
+          "fixture_id": "counter_bump",
+          "cpu_instructions": 291573,
+          "memory_bytes": null,
+          "read_bytes": 0,
+          "write_bytes": 80,
+          "read_entries": 3,
+          "write_entries": 1,
+          "pct_of_network_cap": 0.75
+        }
+      ]
+    },
+    {
+      "schema_version": "2.0",
+      "network": "testnet",
+      "generated_at": "2026-10-29T15:10:14Z",
+      "commit_sha": "f688465f3e8244cbc212b51da20b5ae85365c6ac",
+      "functions": [
+        {
+          "name": "bump",
+          "fixture_id": "bump",
+          "cpu_instructions": 291573,
+          "memory_bytes": null,
+          "read_bytes": 0,
+          "write_bytes": 80,
+          "read_entries": 3,
+          "write_entries": 1,
+          "pct_of_network_cap": 0.75
+        }
+      ]
+    },
+    {
+      "schema_version": "2.0",
+      "network": "testnet",
+      "generated_at": "2026-10-29T18:50:20Z",
+      "commit_sha": "33f3bdd591e57972b1d4fba4bdcdab3453fbf25c",
+      "functions": [
+        {
+          "name": "bump",
+          "fixture_id": "bump",
+          "cpu_instructions": 291573,
+          "memory_bytes": null,
+          "read_bytes": 0,
+          "write_bytes": 80,
+          "read_entries": 3,
+          "write_entries": 1,
+          "pct_of_network_cap": 0.75
+        },
+        {
+          "name": "deposit",
+          "fixture_id": "deposit",
+          "cpu_instructions": 411511,
+          "memory_bytes": null,
+          "read_bytes": 0,
+          "write_bytes": 148,
+          "read_entries": 3,
+          "write_entries": 1,
+          "pct_of_network_cap": 0.75
+        },
+        {
+          "name": "relay",
+          "fixture_id": "relay",
+          "cpu_instructions": 559224,
+          "memory_bytes": null,
+          "read_bytes": 0,
+          "write_bytes": 80,
+          "read_entries": 5,
+          "write_entries": 1,
+          "pct_of_network_cap": 1.25
+        }
+      ]
+    },
+    {
+      "schema_version": "2.0",
+      "network": "testnet",
+      "generated_at": "2026-10-29T19:39:48Z",
+      "commit_sha": "760b126818570595f96f9b8adfbd4658cd82d8c4",
+      "functions": [
+        {
+          "name": "bump",
+          "fixture_id": "bump",
+          "cpu_instructions": 291573,
+          "memory_bytes": null,
+          "read_bytes": 0,
+          "write_bytes": 80,
+          "read_entries": 3,
+          "write_entries": 1,
+          "pct_of_network_cap": 0.75
+        },
+        {
+          "name": "deposit",
+          "fixture_id": "deposit",
+          "cpu_instructions": 411511,
+          "memory_bytes": null,
+          "read_bytes": 0,
+          "write_bytes": 148,
+          "read_entries": 3,
+          "write_entries": 1,
+          "pct_of_network_cap": 0.75
+        },
+        {
+          "name": "relay",
+          "fixture_id": "relay",
+          "cpu_instructions": 559224,
+          "memory_bytes": null,
+          "read_bytes": 0,
+          "write_bytes": 80,
+          "read_entries": 5,
+          "write_entries": 1,
+          "pct_of_network_cap": 1.25
+        }
+      ]
+    },
+    {
+      "schema_version": "2.0",
+      "network": "testnet",
+      "generated_at": "2026-10-29T21:16:10Z",
+      "commit_sha": "ce1d9260c5ffbf706772310bf2dae424ace886f9",
+      "functions": [
+        {
+          "name": "bump",
+          "fixture_id": "bump",
+          "cpu_instructions": 291573,
+          "memory_bytes": null,
+          "read_bytes": 0,
+          "write_bytes": 80,
+          "read_entries": 3,
+          "write_entries": 1,
+          "pct_of_network_cap": 0.75
+        },
+        {
+          "name": "deposit",
+          "fixture_id": "deposit",
+          "cpu_instructions": 411511,
+          "memory_bytes": null,
+          "read_bytes": 0,
+          "write_bytes": 148,
+          "read_entries": 3,
+          "write_entries": 1,
+          "pct_of_network_cap": 0.75
+        },
+        {
+          "name": "relay",
+          "fixture_id": "relay",
+          "cpu_instructions": 559224,
+          "memory_bytes": null,
+          "read_bytes": 0,
+          "write_bytes": 80,
+          "read_entries": 5,
+          "write_entries": 1,
+          "pct_of_network_cap": 1.25
+        }
+      ]
+    },
+    {
+      "schema_version": "2.0",
+      "network": "testnet",
+      "generated_at": "2026-10-29T22:40:16Z",
+      "commit_sha": "79c99ec1c56f88b342fd676748455421ce147ebb",
+      "functions": [
+        {
+          "name": "bump",
+          "fixture_id": "bump",
+          "cpu_instructions": 291573,
+          "memory_bytes": null,
+          "read_bytes": 0,
+          "write_bytes": 80,
+          "read_entries": 3,
+          "write_entries": 1,
+          "pct_of_network_cap": 0.75
+        },
+        {
+          "name": "deposit",
+          "fixture_id": "deposit",
+          "cpu_instructions": 411511,
+          "memory_bytes": null,
+          "read_bytes": 0,
+          "write_bytes": 148,
+          "read_entries": 3,
+          "write_entries": 1,
+          "pct_of_network_cap": 0.75
+        },
+        {
+          "name": "deposit_alice",
+          "fixture_id": "deposit_alice",
+          "cpu_instructions": 1258736,
+          "memory_bytes": null,
+          "read_bytes": 144,
+          "write_bytes": 224,
+          "read_entries": 5,
+          "write_entries": 2,
+          "pct_of_network_cap": 1.25
+        },
+        {
+          "name": "relay",
+          "fixture_id": "relay",
+          "cpu_instructions": 559224,
+          "memory_bytes": null,
+          "read_bytes": 0,
+          "write_bytes": 80,
+          "read_entries": 5,
+          "write_entries": 1,
+          "pct_of_network_cap": 1.25
+        }
+      ]
+    },
+    {
+      "schema_version": "2.0",
+      "network": "testnet",
+      "generated_at": "2026-10-29T22:55:43Z",
+      "commit_sha": "6fe7c67cdc41c3b89732e60b4f3ac65ef1eff6a4",
+      "functions": [
+        {
+          "name": "bump",
+          "fixture_id": "bump",
+          "cpu_instructions": 291573,
+          "memory_bytes": null,
+          "read_bytes": 0,
+          "write_bytes": 80,
+          "read_entries": 3,
+          "write_entries": 1,
+          "pct_of_network_cap": 0.75
+        },
+        {
+          "name": "deposit",
+          "fixture_id": "deposit",
+          "cpu_instructions": 411511,
+          "memory_bytes": null,
+          "read_bytes": 0,
+          "write_bytes": 148,
+          "read_entries": 3,
+          "write_entries": 1,
+          "pct_of_network_cap": 0.75
+        },
+        {
+          "name": "deposit_alice",
+          "fixture_id": "deposit_alice",
+          "cpu_instructions": 1258736,
+          "memory_bytes": null,
+          "read_bytes": 144,
+          "write_bytes": 224,
+          "read_entries": 5,
+          "write_entries": 2,
+          "pct_of_network_cap": 1.25
+        },
+        {
+          "name": "relay",
+          "fixture_id": "relay",
+          "cpu_instructions": 559224,
+          "memory_bytes": null,
+          "read_bytes": 0,
+          "write_bytes": 80,
+          "read_entries": 5,
+          "write_entries": 1,
+          "pct_of_network_cap": 1.25
+        }
+      ]
+    },
+    {
+      "schema_version": "2.0",
+      "network": "testnet",
+      "generated_at": "2026-10-29T23:03:00Z",
+      "commit_sha": "fa5a9b58f5e156f368dd64fd828cc7ae38cc3670",
+      "functions": [
+        {
+          "name": "bump",
+          "fixture_id": "bump",
+          "cpu_instructions": 291573,
+          "memory_bytes": null,
+          "read_bytes": 0,
+          "write_bytes": 80,
+          "read_entries": 3,
+          "write_entries": 1,
+          "pct_of_network_cap": 0.75
+        },
+        {
+          "name": "deposit",
+          "fixture_id": "deposit",
+          "cpu_instructions": 411511,
+          "memory_bytes": null,
+          "read_bytes": 0,
+          "write_bytes": 148,
+          "read_entries": 3,
+          "write_entries": 1,
+          "pct_of_network_cap": 0.75
+        },
+        {
+          "name": "deposit_alice",
+          "fixture_id": "deposit_alice",
+          "cpu_instructions": 1258736,
+          "memory_bytes": null,
+          "read_bytes": 144,
+          "write_bytes": 224,
+          "read_entries": 5,
+          "write_entries": 2,
+          "pct_of_network_cap": 1.25
+        },
+        {
+          "name": "relay",
+          "fixture_id": "relay",
+          "cpu_instructions": 559224,
+          "memory_bytes": null,
+          "read_bytes": 0,
+          "write_bytes": 80,
+          "read_entries": 5,
+          "write_entries": 1,
+          "pct_of_network_cap": 1.25
+        },
+        {
+          "name": "greet",
+          "fixture_id": "greet",
+          "cpu_instructions": 269062,
+          "memory_bytes": null,
+          "read_bytes": 0,
+          "write_bytes": 0,
+          "read_entries": 2,
+          "write_entries": 0,
+          "pct_of_network_cap": 0.5
+        },
+        {
+          "name": "total",
+          "fixture_id": "total",
+          "cpu_instructions": 272614,
+          "memory_bytes": null,
+          "read_bytes": 0,
+          "write_bytes": 0,
+          "read_entries": 2,
+          "write_entries": 0,
+          "pct_of_network_cap": 0.5
+        }
+      ]
+    },
+    {
+      "schema_version": "2.0",
+      "network": "testnet",
+      "generated_at": "2026-10-29T23:26:26Z",
+      "commit_sha": "8ef02e63bdb2d07c2aaf7a9ccd5e7dfca23906ff",
+      "functions": [
+        {
+          "name": "bump",
+          "fixture_id": "bump",
+          "cpu_instructions": 291573,
+          "memory_bytes": null,
+          "read_bytes": 0,
+          "write_bytes": 80,
+          "read_entries": 3,
+          "write_entries": 1,
+          "pct_of_network_cap": 0.75
+        },
+        {
+          "name": "deposit",
+          "fixture_id": "deposit",
+          "cpu_instructions": 411511,
+          "memory_bytes": null,
+          "read_bytes": 0,
+          "write_bytes": 148,
+          "read_entries": 3,
+          "write_entries": 1,
+          "pct_of_network_cap": 0.75
+        },
+        {
+          "name": "deposit_alice",
+          "fixture_id": "deposit_alice",
+          "cpu_instructions": 1258736,
+          "memory_bytes": null,
+          "read_bytes": 144,
+          "write_bytes": 224,
+          "read_entries": 5,
+          "write_entries": 2,
+          "pct_of_network_cap": 1.25
+        },
+        {
+          "name": "relay",
+          "fixture_id": "relay",
+          "cpu_instructions": 559224,
+          "memory_bytes": null,
+          "read_bytes": 0,
+          "write_bytes": 80,
+          "read_entries": 5,
+          "write_entries": 1,
+          "pct_of_network_cap": 1.25
+        },
+        {
+          "name": "greet",
+          "fixture_id": "greet",
+          "cpu_instructions": 269062,
+          "memory_bytes": null,
+          "read_bytes": 0,
+          "write_bytes": 0,
+          "read_entries": 2,
+          "write_entries": 0,
+          "pct_of_network_cap": 0.5
+        },
+        {
+          "name": "total",
+          "fixture_id": "total",
+          "cpu_instructions": 272614,
+          "memory_bytes": null,
+          "read_bytes": 0,
+          "write_bytes": 0,
+          "read_entries": 2,
+          "write_entries": 0,
+          "pct_of_network_cap": 0.5
+        }
+      ]
+    },
+    {
+      "schema_version": "2.0",
+      "network": "testnet",
+      "generated_at": "2026-10-30T06:40:00Z",
+      "commit_sha": "518cf3ebac0e6a3fc8e164b9608c59391cb24bfd",
+      "functions": [
+        {
+          "name": "bump",
+          "fixture_id": "bump",
+          "cpu_instructions": 291573,
+          "memory_bytes": null,
+          "read_bytes": 0,
+          "write_bytes": 80,
+          "read_entries": 3,
+          "write_entries": 1,
+          "pct_of_network_cap": 0.75
+        },
+        {
+          "name": "deposit",
+          "fixture_id": "deposit",
+          "cpu_instructions": 411511,
+          "memory_bytes": null,
+          "read_bytes": 0,
+          "write_bytes": 148,
+          "read_entries": 3,
+          "write_entries": 1,
+          "pct_of_network_cap": 0.75
+        },
+        {
+          "name": "deposit_alice",
+          "fixture_id": "deposit_alice",
+          "cpu_instructions": 1258736,
+          "memory_bytes": null,
+          "read_bytes": 144,
+          "write_bytes": 224,
+          "read_entries": 5,
+          "write_entries": 2,
+          "pct_of_network_cap": 1.25
+        },
+        {
+          "name": "relay",
+          "fixture_id": "relay",
+          "cpu_instructions": 559224,
+          "memory_bytes": null,
+          "read_bytes": 0,
+          "write_bytes": 80,
+          "read_entries": 5,
+          "write_entries": 1,
+          "pct_of_network_cap": 1.25
+        },
+        {
+          "name": "greet",
+          "fixture_id": "greet",
+          "cpu_instructions": 269062,
+          "memory_bytes": null,
+          "read_bytes": 0,
+          "write_bytes": 0,
+          "read_entries": 2,
+          "write_entries": 0,
+          "pct_of_network_cap": 0.5
+        },
+        {
+          "name": "total",
+          "fixture_id": "total",
+          "cpu_instructions": 272614,
+          "memory_bytes": null,
+          "read_bytes": 0,
+          "write_bytes": 0,
+          "read_entries": 2,
+          "write_entries": 0,
+          "pct_of_network_cap": 0.5
+        }
+      ]
+    },
+    {
+      "schema_version": "2.0",
+      "network": "testnet",
+      "generated_at": "2026-11-06T11:35:11Z",
+      "commit_sha": "276a501cb8e7c907807093049530f6265aeccd77",
+      "functions": [
+        {
+          "name": "bump",
+          "fixture_id": "bump",
+          "cpu_instructions": 291573,
+          "memory_bytes": null,
+          "read_bytes": 0,
+          "write_bytes": 80,
+          "read_entries": 3,
+          "write_entries": 1,
+          "pct_of_network_cap": 0.75
+        },
+        {
+          "name": "deposit",
+          "fixture_id": "deposit",
+          "cpu_instructions": 411511,
+          "memory_bytes": null,
+          "read_bytes": 0,
+          "write_bytes": 148,
+          "read_entries": 3,
+          "write_entries": 1,
+          "pct_of_network_cap": 0.75
+        },
+        {
+          "name": "deposit_alice",
+          "fixture_id": "deposit_alice",
+          "cpu_instructions": 1258736,
+          "memory_bytes": null,
+          "read_bytes": 144,
+          "write_bytes": 224,
+          "read_entries": 5,
+          "write_entries": 2,
+          "pct_of_network_cap": 1.25
+        },
+        {
+          "name": "relay",
+          "fixture_id": "relay",
+          "cpu_instructions": 559224,
+          "memory_bytes": null,
+          "read_bytes": 0,
+          "write_bytes": 80,
+          "read_entries": 5,
+          "write_entries": 1,
+          "pct_of_network_cap": 1.25
+        },
+        {
+          "name": "greet",
+          "fixture_id": "greet",
+          "cpu_instructions": 269062,
+          "memory_bytes": null,
+          "read_bytes": 0,
+          "write_bytes": 0,
+          "read_entries": 2,
+          "write_entries": 0,
+          "pct_of_network_cap": 0.5
+        },
+        {
+          "name": "total",
+          "fixture_id": "total",
+          "cpu_instructions": 272614,
+          "memory_bytes": null,
+          "read_bytes": 0,
+          "write_bytes": 0,
+          "read_entries": 2,
+          "write_entries": 0,
+          "pct_of_network_cap": 0.5
+        }
+      ]
+    },
+    {
+      "schema_version": "2.0",
+      "network": "testnet",
+      "generated_at": "2026-11-06T13:31:56Z",
+      "commit_sha": "6d620e2dfa8c934745e7283f39f19260ecbe95af",
+      "functions": [
+        {
+          "name": "bump",
+          "fixture_id": "bump",
+          "cpu_instructions": 291573,
+          "memory_bytes": null,
+          "read_bytes": 0,
+          "write_bytes": 80,
+          "read_entries": 3,
+          "write_entries": 1,
+          "pct_of_network_cap": 0.75
+        },
+        {
+          "name": "deposit",
+          "fixture_id": "deposit",
+          "cpu_instructions": 411511,
+          "memory_bytes": null,
+          "read_bytes": 0,
+          "write_bytes": 148,
+          "read_entries": 3,
+          "write_entries": 1,
+          "pct_of_network_cap": 0.75
+        },
+        {
+          "name": "deposit_alice",
+          "fixture_id": "deposit_alice",
+          "cpu_instructions": 1258736,
+          "memory_bytes": null,
+          "read_bytes": 144,
+          "write_bytes": 224,
+          "read_entries": 5,
+          "write_entries": 2,
+          "pct_of_network_cap": 1.25
+        },
+        {
+          "name": "relay",
+          "fixture_id": "relay",
+          "cpu_instructions": 559224,
+          "memory_bytes": null,
+          "read_bytes": 0,
+          "write_bytes": 80,
+          "read_entries": 5,
+          "write_entries": 1,
+          "pct_of_network_cap": 1.25
+        },
+        {
+          "name": "greet",
+          "fixture_id": "greet",
+          "cpu_instructions": 269062,
+          "memory_bytes": null,
+          "read_bytes": 0,
+          "write_bytes": 0,
+          "read_entries": 2,
+          "write_entries": 0,
+          "pct_of_network_cap": 0.5
+        },
+        {
+          "name": "total",
+          "fixture_id": "total",
+          "cpu_instructions": 272614,
+          "memory_bytes": null,
+          "read_bytes": 0,
+          "write_bytes": 0,
+          "read_entries": 2,
+          "write_entries": 0,
+          "pct_of_network_cap": 0.5
+        }
+      ]
+    },
+    {
+      "schema_version": "2.0",
+      "network": "testnet",
+      "generated_at": "2026-11-06T14:46:49Z",
+      "commit_sha": "6ebeea1f5765d49970d3d32d374566c5ae2fc493",
+      "functions": [
+        {
+          "name": "bump",
+          "fixture_id": "bump",
+          "cpu_instructions": 291573,
+          "memory_bytes": null,
+          "read_bytes": 0,
+          "write_bytes": 80,
+          "read_entries": 3,
+          "write_entries": 1,
+          "pct_of_network_cap": 0.75
+        },
+        {
+          "name": "deposit",
+          "fixture_id": "deposit",
+          "cpu_instructions": 411511,
+          "memory_bytes": null,
+          "read_bytes": 0,
+          "write_bytes": 148,
+          "read_entries": 3,
+          "write_entries": 1,
+          "pct_of_network_cap": 0.75
+        },
+        {
+          "name": "deposit_alice",
+          "fixture_id": "deposit_alice",
+          "cpu_instructions": 1258736,
+          "memory_bytes": null,
+          "read_bytes": 144,
+          "write_bytes": 224,
+          "read_entries": 5,
+          "write_entries": 2,
+          "pct_of_network_cap": 1.25
+        },
+        {
+          "name": "relay",
+          "fixture_id": "relay",
+          "cpu_instructions": 559224,
+          "memory_bytes": null,
+          "read_bytes": 0,
+          "write_bytes": 80,
+          "read_entries": 5,
+          "write_entries": 1,
+          "pct_of_network_cap": 1.25
+        },
+        {
+          "name": "greet",
+          "fixture_id": "greet",
+          "cpu_instructions": 269062,
+          "memory_bytes": null,
+          "read_bytes": 0,
+          "write_bytes": 0,
+          "read_entries": 2,
+          "write_entries": 0,
+          "pct_of_network_cap": 0.5
+        },
+        {
+          "name": "total",
+          "fixture_id": "total",
+          "cpu_instructions": 272614,
+          "memory_bytes": null,
+          "read_bytes": 0,
+          "write_bytes": 0,
+          "read_entries": 2,
+          "write_entries": 0,
+          "pct_of_network_cap": 0.5
+        }
+      ]
+    },
+    {
+      "schema_version": "2.0",
+      "network": "testnet",
+      "generated_at": "2026-12-16T16:23:57Z",
+      "commit_sha": "afdacc9213130d01ecc572510296f8d6058c3233",
+      "functions": [
+        {
+          "name": "bump",
+          "fixture_id": "bump",
+          "cpu_instructions": 291573,
+          "memory_bytes": null,
+          "read_bytes": 0,
+          "write_bytes": 80,
+          "read_entries": 3,
+          "write_entries": 1,
+          "pct_of_network_cap": 0.75
+        },
+        {
+          "name": "deposit",
+          "fixture_id": "deposit",
+          "cpu_instructions": 411511,
+          "memory_bytes": null,
+          "read_bytes": 0,
+          "write_bytes": 148,
+          "read_entries": 3,
+          "write_entries": 1,
+          "pct_of_network_cap": 0.75
+        },
+        {
+          "name": "deposit_alice",
+          "fixture_id": "deposit_alice",
+          "cpu_instructions": 1258736,
+          "memory_bytes": null,
+          "read_bytes": 144,
+          "write_bytes": 224,
+          "read_entries": 5,
+          "write_entries": 2,
+          "pct_of_network_cap": 1.25
+        },
+        {
+          "name": "relay",
+          "fixture_id": "relay",
+          "cpu_instructions": 559224,
+          "memory_bytes": null,
+          "read_bytes": 0,
+          "write_bytes": 80,
+          "read_entries": 5,
+          "write_entries": 1,
+          "pct_of_network_cap": 1.25
+        },
+        {
+          "name": "greet",
+          "fixture_id": "greet",
+          "cpu_instructions": 269062,
+          "memory_bytes": null,
+          "read_bytes": 0,
+          "write_bytes": 0,
+          "read_entries": 2,
+          "write_entries": 0,
+          "pct_of_network_cap": 0.5
+        },
+        {
+          "name": "total",
+          "fixture_id": "total",
+          "cpu_instructions": 272614,
+          "memory_bytes": null,
+          "read_bytes": 0,
+          "write_bytes": 0,
+          "read_entries": 2,
+          "write_entries": 0,
+          "pct_of_network_cap": 0.5
+        }
+      ]
+    },
+    {
+      "schema_version": "2.0",
+      "network": "testnet",
+      "generated_at": "2026-12-16T17:34:30Z",
+      "commit_sha": "7de6fca98dba5d16f33f5193b203fcfcfe919348",
+      "functions": [
+        {
+          "name": "bump",
+          "fixture_id": "bump",
+          "cpu_instructions": 291573,
+          "memory_bytes": null,
+          "read_bytes": 0,
+          "write_bytes": 80,
+          "read_entries": 3,
+          "write_entries": 1,
+          "pct_of_network_cap": 0.75
+        },
+        {
+          "name": "deposit",
+          "fixture_id": "deposit",
+          "cpu_instructions": 411511,
+          "memory_bytes": null,
+          "read_bytes": 0,
+          "write_bytes": 148,
+          "read_entries": 3,
+          "write_entries": 1,
+          "pct_of_network_cap": 0.75
+        },
+        {
+          "name": "deposit_alice",
+          "fixture_id": "deposit_alice",
+          "cpu_instructions": 1258736,
+          "memory_bytes": null,
+          "read_bytes": 144,
+          "write_bytes": 224,
+          "read_entries": 5,
+          "write_entries": 2,
+          "pct_of_network_cap": 1.25
+        },
+        {
+          "name": "relay",
+          "fixture_id": "relay",
+          "cpu_instructions": 559224,
+          "memory_bytes": null,
+          "read_bytes": 0,
+          "write_bytes": 80,
+          "read_entries": 5,
+          "write_entries": 1,
+          "pct_of_network_cap": 1.25
+        },
+        {
+          "name": "greet",
+          "fixture_id": "greet",
+          "cpu_instructions": 269062,
+          "memory_bytes": null,
+          "read_bytes": 0,
+          "write_bytes": 0,
+          "read_entries": 2,
+          "write_entries": 0,
+          "pct_of_network_cap": 0.5
+        },
+        {
+          "name": "total",
+          "fixture_id": "total",
+          "cpu_instructions": 272614,
+          "memory_bytes": null,
+          "read_bytes": 0,
+          "write_bytes": 0,
+          "read_entries": 2,
+          "write_entries": 0,
+          "pct_of_network_cap": 0.5
+        }
+      ]
+    }
+  ]
+}

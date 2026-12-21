@@ -1,0 +1,206 @@
+// Opens the built site (dist/) in headless Chromium and checks what a person sees: sample data,
+// a loaded history, an error, choosing a function and typing quickly into the address field.
+// Every console error or uncaught page error fails the run. On a failure the picture, the trace
+// and the messages are kept in browser-test-results/.
+//
+//   npm run build && npm run test:browser
+//
+// Needs Chromium for playwright-core: npx playwright-core install chromium
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright-core';
+import { preview } from 'vite';
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
+const RESULTS = join(ROOT, 'browser-test-results');
+const PREVIEW_PORT = 4178;
+
+if (!existsSync(join(ROOT, 'dist/index.html'))) {
+  console.error('dist/index.html is missing. Run npm run build first.');
+  process.exit(1);
+}
+
+rmSync(RESULTS, { recursive: true, force: true });
+mkdirSync(RESULTS, { recursive: true });
+
+// A real history from core's testdata. No outside host is contacted.
+function testSnapshot(name) {
+  return JSON.parse(readFileSync(join(ROOT, 'src/testdata', name), 'utf8'));
+}
+const HISTORY = JSON.stringify({
+  snapshots: [testSnapshot('counter_snapshot_v1.json'), testSnapshot('counter_snapshot_v2.json')],
+});
+
+// The histories are answered by the browser's request routing (see runScenario) at an https
+// address on the reserved .test domain, so the page loads them under the site's real Content
+// Security Policy (connect-src 'self' https:), as it would load a published history.
+const historyBase = 'https://histories.test';
+const HISTORY_RESPONSES = {
+  '/history.json': { contentType: 'application/json', body: HISTORY },
+  // A 200 answer that is not JSON shows the page's error state without a browser network error.
+  '/not-json.json': { contentType: 'text/html', body: '<html>not a history</html>' },
+};
+
+const previewServer = await preview({
+  root: ROOT,
+  logLevel: 'error',
+  preview: { host: '127.0.0.1', port: PREVIEW_PORT, strictPort: true },
+});
+const base = `http://127.0.0.1:${PREVIEW_PORT}/`;
+
+async function loadHistory(page, url) {
+  await page.goto(base);
+  await page.getByRole('note', { name: 'Sample data' }).waitFor({ timeout: 10000 });
+  await page.getByPlaceholder('Data source URL').fill(url);
+  await page.getByRole('button', { name: 'Refresh Data', exact: true }).click();
+  await page.getByRole('region', { name: 'Trend alerts', exact: true }).waitFor({ timeout: 10000 });
+}
+
+const SCENARIOS = [
+  {
+    name: 'sample data',
+    async run(page) {
+      await page.goto(base);
+      const note = page.getByRole('note', { name: 'Sample data' });
+      await note.waitFor({ timeout: 10000 });
+      assert.match(await note.innerText(), /built-in examples/);
+      await page.getByRole('region', { name: 'CPU instructions' }).waitFor({ timeout: 10000 });
+      await page.locator('.recharts-wrapper').first().waitFor({ timeout: 10000 });
+    },
+  },
+  {
+    name: 'loaded history',
+    async run(page) {
+      await loadHistory(page, `${historyBase}/history.json`);
+      assert.equal(await page.getByRole('note', { name: 'Sample data' }).count(), 0);
+      const functions = page.getByRole('region', { name: 'Functions', exact: true });
+      await functions.getByRole('button', { name: 'Show history of bump', exact: true }).waitFor({ timeout: 10000 });
+      assert.match(await functions.innerText(), /bump/);
+      assert.match(await functions.innerText(), /449K/);
+      await page.locator('.recharts-wrapper').first().waitFor({ timeout: 10000 });
+    },
+  },
+  {
+    name: 'error',
+    async run(page) {
+      await page.goto(base);
+      await page.getByRole('note', { name: 'Sample data' }).waitFor({ timeout: 10000 });
+      await page.getByPlaceholder('Data source URL').fill(`${historyBase}/not-json.json`);
+      await page.getByRole('button', { name: 'Refresh Data', exact: true }).click();
+      await page.getByText('The data could not be loaded').waitFor({ timeout: 10000 });
+      assert.match(await page.locator('body').innerText(), /The data source did not return JSON/);
+    },
+  },
+  {
+    name: 'choosing a function',
+    async run(page) {
+      await loadHistory(page, `${historyBase}/history.json`);
+      const functions = page.getByRole('region', { name: 'Functions', exact: true });
+      await functions.getByRole('button', { name: 'Show history of bump', exact: true }).click();
+      const history = page.getByRole('region', { name: 'History of bump', exact: true });
+      await history.waitFor({ timeout: 10000 });
+      const rows = await history.getByRole('row').count();
+      assert.ok(rows >= 3, `expected a header and two snapshot rows, got ${rows} rows`);
+      assert.match(await history.innerText(), /bump/);
+      await history.getByRole('button', { name: 'All functions', exact: true }).click();
+      await functions.getByRole('button', { name: 'Show history of bump', exact: true }).waitFor({ timeout: 10000 });
+    },
+  },
+  {
+    name: 'typing quickly in the address field',
+    async run(page) {
+      await page.goto(base);
+      await page.getByRole('note', { name: 'Sample data' }).waitFor({ timeout: 10000 });
+      const input = page.getByPlaceholder('Data source URL');
+      const url = 'https://raw.githubusercontent.com/BudgetGate/budgetgate-action-test/budgetgate-history/history.json';
+      await input.click();
+      await input.pressSequentially(url, { delay: 0 });
+      assert.equal(await input.inputValue(), url);
+      // Let React finish processing the last keystrokes; a production crash (error #185) lands here.
+      await page.waitForTimeout(500);
+      assert.equal(await page.getByRole('note', { name: 'Sample data' }).count(), 1);
+      assert.equal(await page.getByText('Resource use').count(), 1);
+    },
+  },
+];
+
+async function runScenario(browser, scenario) {
+  const context = await browser.newContext({
+    viewport: { width: 1280, height: 900 },
+    timezoneId: 'UTC',
+    locale: 'en-US',
+    reducedMotion: 'reduce',
+  });
+  await context.tracing.start({ screenshots: true, snapshots: true, sources: true });
+  const page = await context.newPage();
+  const problems = [];
+  page.on('pageerror', error => problems.push(`Uncaught page error: ${error.message}`));
+  page.on('console', message => {
+    if (message.type() === 'error') problems.push(`Console error: ${message.text()}`);
+  });
+  // Keep every request on this machine. Fonts and links to other hosts get an empty answer,
+  // so the test needs no outside host and logs no network errors.
+  await context.route('**/*', route => {
+    const url = new URL(route.request().url());
+    if (url.hostname === '127.0.0.1' || url.hostname === 'localhost') return route.continue();
+    if (url.origin === historyBase) {
+      const answer = HISTORY_RESPONSES[url.pathname];
+      const headers = { 'access-control-allow-origin': '*', 'cache-control': 'no-store' };
+      if (!answer) return route.fulfill({ status: 404, contentType: 'text/plain', headers, body: 'Not found' });
+      return route.fulfill({ status: 200, contentType: answer.contentType, headers, body: answer.body });
+    }
+    const stylesheet = route.request().resourceType() === 'stylesheet';
+    return route.fulfill({ status: 200, contentType: stylesheet ? 'text/css' : 'text/plain', body: '' });
+  });
+
+  const started = Date.now();
+  let failure = null;
+  try {
+    await scenario.run(page, { base, historyBase });
+    if (problems.length > 0) throw new Error(problems.join('\n'));
+  } catch (error) {
+    failure = error;
+  }
+
+  const slug = scenario.name.replace(/[^a-z0-9]+/gi, '-').toLowerCase();
+  if (failure) {
+    const picture = join(RESULTS, `${slug}.png`);
+    try {
+      await page.screenshot({ path: picture, fullPage: true });
+    } catch {
+      // The page may have closed; the trace and the message are still kept.
+    }
+    try {
+      await context.tracing.stop({ path: join(RESULTS, `${slug}-trace.zip`) });
+    } catch {
+      // Nothing more to save.
+    }
+    writeFileSync(join(RESULTS, `${slug}.txt`), `${failure.stack ?? failure.message}\n\n${problems.join('\n')}\n`);
+    console.error(`FAIL ${scenario.name} (${Date.now() - started} ms)\n${failure.message}`);
+  } else {
+    await context.tracing.stop();
+    console.log(`PASS ${scenario.name} (${Date.now() - started} ms)`);
+  }
+  await context.close();
+  return !failure;
+}
+
+let failed = 0;
+const browser = await chromium.launch();
+try {
+  for (const scenario of SCENARIOS) {
+    if (!(await runScenario(browser, scenario))) failed += 1;
+  }
+} finally {
+  await browser.close();
+  await new Promise(resolveClose => previewServer.httpServer.close(resolveClose));
+}
+
+if (failed > 0) {
+  console.error(`${failed} of ${SCENARIOS.length} browser tests failed. Pictures, traces and messages are in browser-test-results/.`);
+  process.exitCode = 1;
+} else {
+  console.log(`All ${SCENARIOS.length} browser tests passed.`);
+}

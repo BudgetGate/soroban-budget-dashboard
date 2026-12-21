@@ -19,14 +19,18 @@
     "size": "node .github/scripts/bundle-size.mjs",
     "lint": "oxlint",
     "preview": "vite preview",
+    "generate-history": "node scripts/generate-history.ts",
     "test": "vitest run",
-    "test:coverage": "vitest run --coverage"
+    "test:browser": "node tests/browser/run.mjs",
+    "test:coverage": "vitest run --coverage",
+    "test:headers": "node scripts/check-headers.mjs",
+    "screenshots": "node scripts/screenshots.mjs"
   },
   "dependencies": {
-    "lucide-react": "^1.91.0",
+    "lucide-react": "^1.94.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "react-router-dom": "^7.18.7",
+    "react-router-dom": "^7.18.8",
     "recharts": "^3.11.3"
   },
   "devDependencies": {
@@ -38,11 +42,14 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
     "@vitest/coverage-v8": "^5.1.2",
+    "axe-core": "^4.14.1",
+    "fast-check": "^5.0.1",
     "jsdom": "^31.3.0",
     "oxlint": "^1.98.0",
+    "playwright-core": "1.66.1",
     "tailwindcss": "^4.3.3",
     "typescript": "~7.0.2",
-    "vite": "^8.4.3",
+    "vite": "^8.4.4",
     "vitest": "^5.0.5"
   }
 }
