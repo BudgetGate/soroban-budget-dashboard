@@ -1,7 +1,7 @@
 import { useState, useMemo, useCallback, useContext, useRef } from 'react';
 import { ChevronDown, Zap, Clock, FlaskConical, ScanSearch } from 'lucide-react';
-import type { SnapshotHistory } from '../api';
-import { githubRepoFromUrl } from '../api';
+import type { GithubTag, SnapshotHistory } from '../api';
+import { fetchGithubTags, githubRepoFromUrl, resolveDataSource } from '../api';
 import { comparisonRows, functionHistory, functionKey, functionSummaries, detectRegressions, regressionOffenders, hasUsableMemory, largestRegression, METRIC_LABELS, MAX_COMPARED, MEMORY_KEY, memoryRows, METRIC_KEYS, metricValue, snapshotDetail, snapshotNetwork, summarizeNetworks, toChartPoints, toRelativePoints, withRegressionMarks } from '../metrics';
 import type { ChartPoint, MetricKey, SeriesRow } from '../metrics';
 import { buildChartCsv, chartCsvFilename, CSV_METRIC_COLUMNS, CSV_METRIC_UNITS, triggerDownload } from '../export';
@@ -50,6 +50,7 @@ import { capRuleApplies, findTrends } from '../trends';
 import { clearRecentSources, forgetRecentSource, loadRecentSources, rememberRecentSource } from '../recentSources';
 import { CHART_GUIDE_URL } from '../docsLinks';
 import { notMeasured } from '../historyFile';
+import { safeSource } from '../dataDetails';
 import { historyOrderInfo } from '../snapshotOrder';
 import { useHistory } from '../useHistory';
 import ChangeControls from '../components/ChangeControls';
@@ -267,6 +268,38 @@ function HistoryView({ history, fetchInfo, selection: requestedSelection, onSele
   const regression = useMemo(() => detectRegressions(snapshots, thresholds.regressionLimitPct), [snapshots, thresholds.regressionLimitPct]);
   const offenders = useMemo(() => regressionOffenders(snapshots, thresholds.regressionLimitPct), [snapshots, thresholds.regressionLimitPct]);
   const repo = useMemo(() => githubRepoFromUrl(source), [source]);
+  // Release tags (#137): nothing is requested from GitHub until the reader presses the button.
+  const [releaseStatus, setReleaseStatus] = useState<'idle' | 'loading' | 'ready' | 'failed'>('idle');
+  const [releaseTags, setReleaseTags] = useState<GithubTag[]>([]);
+  const [releaseError, setReleaseError] = useState('');
+  const loadReleases = () => {
+    if (!repo || releaseStatus === 'loading') return;
+    setReleaseStatus('loading');
+    setReleaseError('');
+    fetchGithubTags(repo.owner, repo.repo).then(
+      tags => { setReleaseTags(tags); setReleaseStatus('ready'); },
+      (error: unknown) => {
+        setReleaseStatus('failed');
+        setReleaseError(error instanceof Error ? error.message : String(error));
+      },
+    );
+  };
+  const releaseLines = useMemo(() => {
+    const grouped = new Map<string, { commit: string; names: string[] }>();
+    for (const snapshot of snapshots) {
+      const sha = snapshot.commit_sha.toLowerCase();
+      if (sha === '') continue;
+      const commit = snapshot.commit_sha.substring(0, 7);
+      for (const tag of releaseTags) {
+        const tagCommit = tag.commit.toLowerCase();
+        if (!tagCommit.startsWith(sha) && !sha.startsWith(tagCommit)) continue;
+        const existing = grouped.get(commit);
+        if (existing) existing.names.push(tag.name);
+        else grouped.set(commit, { commit, names: [tag.name] });
+      }
+    }
+    return [...grouped.values()];
+  }, [releaseTags, snapshots]);
 
   // The CSV holds the absolute values of the charted snapshots for the current selection:
   // one column per metric, or per function and metric when functions are compared.
@@ -422,6 +455,12 @@ function HistoryView({ history, fetchInfo, selection: requestedSelection, onSele
       )}
 
       {snapshots.length === 1 && <SingleSnapshotGuide snapshot={snapshots[0]} />}
+
+      {source && (
+        <p role="status" aria-label="Loaded data source" className="text-[10px] text-[#00ff9d]/60 uppercase mb-4 break-all">
+          Loaded from <span className="normal-case">{safeSource(source)}</span>
+        </p>
+      )}
 
       {fetchInfo && (
         <p role="status" aria-label="Fetch time" className="text-[10px] text-[#00ff9d]/60 uppercase mb-4 flex items-center gap-2">
@@ -654,6 +693,16 @@ function HistoryView({ history, fetchInfo, selection: requestedSelection, onSele
               >
                 Regression markers
               </button>
+              {repo && (
+                <button
+                  type="button"
+                  onClick={loadReleases}
+                  disabled={releaseStatus === 'loading'}
+                  className="glass-button px-3 py-2 text-xs uppercase disabled:opacity-60"
+                >
+                  {releaseStatus === 'loading' ? 'Loading tags...' : releaseStatus === 'ready' ? 'Reload release tags' : 'Load release tags'}
+                </button>
+              )}
               {!relative && (
                 <div className="ml-auto flex flex-wrap items-center justify-end gap-3">
                   <span className="text-xs text-[#00ff9d] font-bold uppercase tracking-widest">Vertical axis, all charts:</span>
@@ -675,6 +724,16 @@ function HistoryView({ history, fetchInfo, selection: requestedSelection, onSele
                 </button>
               ))}
             </div>
+            {releaseStatus === 'failed' && (
+              <p role="alert" className="px-6 pt-2 text-[10px] text-[#ff0080] uppercase">
+                {releaseError} The charts are unchanged.
+              </p>
+            )}
+            {releaseLines.length > 0 && (
+              <p role="status" aria-label="Release markers" className="px-6 pt-2 text-[10px] text-[#ffd400] uppercase break-words">
+                Release tags on these charts: {releaseLines.map(r => `${r.names.join(', ')} (${r.commit})`).join('; ')}.
+              </p>
+            )}
             {timeAxis && timed.skipped > 0 && (
               <p role="note" aria-label="Snapshots left out" className="px-6 pt-2 text-[10px] text-[#ff0080] uppercase">
                 {timed.snapshots.length === 0
@@ -703,13 +762,13 @@ function HistoryView({ history, fetchInfo, selection: requestedSelection, onSele
         {selectedFunction === null ? (
           comparison.map(c => (
             <ErrorBoundary key={c.key} level="section" sectionName={`${c.title} chart`} resetKey={history}>
-              <MetricChart title={c.title} unit={c.unit} data={c.data} series={c.series} bases={c.bases} fitAxis={zoomed} pinnedIndex={chartPinned} onHover={hoverChart} onPin={pinChart} chartId={c.key} mode={axisModes[c.key]} onModeChange={changeAxisMode} markers={markers} regressionLimitPct={thresholds.regressionLimitPct} times={chartTimes} commitNotes={notes} />
+              <MetricChart title={c.title} unit={c.unit} data={c.data} series={c.series} bases={c.bases} fitAxis={zoomed} pinnedIndex={chartPinned} onHover={hoverChart} onPin={pinChart} chartId={c.key} mode={axisModes[c.key]} onModeChange={changeAxisMode} markers={markers} regressionLimitPct={thresholds.regressionLimitPct} times={chartTimes} commitNotes={notes} releases={releaseLines} />
             </ErrorBoundary>
           ))
         ) : stacked ? (
           COMPARE_METRICS.map(m => (
             <ErrorBoundary key={m.key} level="section" sectionName={`${m.title} chart`} resetKey={history}>
-              <StackedChart title={m.title} unit={m.unit} metric={m.key} snapshots={visibleSnapshots} pinnedIndex={chartPinned} onHover={hoverChart} onPin={pinChart} />
+              <StackedChart title={m.title} unit={m.unit} metric={m.key} snapshots={visibleSnapshots} pinnedIndex={chartPinned} onHover={hoverChart} onPin={pinChart} releases={releaseLines} />
             </ErrorBoundary>
           ))
         ) : (
@@ -726,6 +785,7 @@ function HistoryView({ history, fetchInfo, selection: requestedSelection, onSele
               times={chartTimes}
               markers={markers}
               sum={selectedFunction === 'all'}
+              releases={releaseLines}
               pinnedIndex={chartPinned}
               onHover={hoverChart}
               onPin={pinChart}
@@ -747,6 +807,7 @@ function HistoryView({ history, fetchInfo, selection: requestedSelection, onSele
               times={chartTimes}
               markers={markers}
               sum={selectedFunction === 'all'}
+              releases={releaseLines}
               pinnedIndex={chartPinned}
               onHover={hoverChart}
               onPin={pinChart}
@@ -768,6 +829,7 @@ function HistoryView({ history, fetchInfo, selection: requestedSelection, onSele
               times={chartTimes}
               markers={markers}
               sum={selectedFunction === 'all'}
+              releases={releaseLines}
               pinnedIndex={chartPinned}
               onHover={hoverChart}
               onPin={pinChart}
@@ -794,6 +856,7 @@ function HistoryView({ history, fetchInfo, selection: requestedSelection, onSele
               onPin={pinChart}
               chartId="memory"
               times={chartTimes}
+              releases={releaseLines}
               mode={axisModes.memory}
               onModeChange={changeAxisMode}
             />
@@ -858,7 +921,16 @@ function HistoryView({ history, fetchInfo, selection: requestedSelection, onSele
 }
 
 function Dashboard() {
-  const { source, state, refresh, load } = useHistory();
+  const { source, state, refresh, load, progress } = useHistory();
+  // The address that is really loaded, e.g. github://owner/repo/budgetgate-history/history.json
+  // when the reader typed owner/repo (#99). An invalid source stays as typed until the error shows.
+  const resolvedSource = useMemo(() => {
+    try {
+      return resolveDataSource(source);
+    } catch {
+      return source;
+    }
+  }, [source]);
   // Kept here, so the selection survives loading another source.
   const [selection, setSelection] = useState<string[]>([]);
   // The section the charts show and the history it was chosen on. Any other history, from another
@@ -973,11 +1045,11 @@ function Dashboard() {
       case 'loading': return 'loading';
     }
   }, [state, selectedNetwork, thresholds.regressionLimitPct]);
-  usePageTitle(pageState, source, selection, refresh?.status === 'refreshing');
+  usePageTitle(pageState, resolvedSource, selection, refresh?.status === 'refreshing');
 
   const content = (current: HistoryState) => {
     switch (current.status) {
-      case 'loading': return <LoadingScreen />;
+      case 'loading': return <LoadingScreen progress={progress} />;
       case 'rate-limited': return <RateLimitedScreen error={current.error} />;
       case 'failed': return <ErrorScreen error={current.error} />;
       case 'empty': return <EmptyScreen />;
@@ -985,7 +1057,7 @@ function Dashboard() {
         <HistoryView
           history={current.history}
           fetchInfo={current.fetchInfo}
-          source={source}
+          source={resolvedSource}
           selection={selection}
           onSelectionChange={setSelection}
           sourceKey={source || 'sample-data'}
