@@ -11,6 +11,7 @@ import DownloadHistory from '../components/DownloadHistory';
 import RefreshFailed from '../components/RefreshFailed';
 import ErrorBoundary from '../components/ErrorBoundary';
 import CompareProjects from '../components/CompareProjects';
+import CompareLocalSnapshot from '../components/CompareLocalSnapshot';
 import HistoryRange from '../components/HistoryRange';
 import type { IndexRange } from '../components/HistoryRange';
 import MetricChart from '../components/MetricChart';
@@ -1018,6 +1019,9 @@ function Dashboard() {
           {refresh?.status === 'failed' && <RefreshFailed refresh={refresh} />}
           {content(state)}
           {/* Its own source, state and error boundary, so a failure on one side leaves the other alone. */}
+          <ErrorBoundary level="section" sectionName="Local snapshot comparison">
+            <CompareLocalSnapshot history={state.status === 'ready' ? state.history : null} />
+          </ErrorBoundary>
           <ErrorBoundary level="section" sectionName="Project comparison">
             <CompareProjects source={source} state={state} />
           </ErrorBoundary>
