@@ -19,6 +19,7 @@ import AxisModeSwitch from './AxisModeSwitch';
 import SeriesLegend from './SeriesLegend';
 import { ReleaseMarkerLine, ReleaseMarkerList } from './ReleaseMarkers';
 import type { ReleaseMarker } from './ReleaseMarkers';
+import { chartMargin, COMMIT_AXIS, commitTick, isNarrowChart, showsDots } from '../chartAxis';
 
 export interface MetricSeries {
   key: string;
@@ -89,8 +90,9 @@ interface DotProps {
 }
 
 // The dot of a point: a circle, or a diamond with a white outline where the metric rose above the
-// limit, so the marker differs by shape and not only by color.
-function pointDot(s: MetricSeries, markers: boolean, radius: number) {
+// limit, so the marker differs by shape and not only by color. Without `circles` (a dense
+// history, see chartAxis.ts) only the diamonds are drawn.
+function pointDot(s: MetricSeries, markers: boolean, radius: number, circles = true) {
   return function PointDot({ cx, cy, payload }: DotProps) {
     if (typeof cx !== 'number' || typeof cy !== 'number') return <g />;
     if (markers && riseOf(payload, s.key) !== null) {
@@ -105,7 +107,7 @@ function pointDot(s: MetricSeries, markers: boolean, radius: number) {
         />
       );
     }
-    return <circle cx={cx} cy={cy} r={radius} fill={s.color} />;
+    return circles ? <circle cx={cx} cy={cy} r={radius} fill={s.color} /> : <g />;
   };
 }
 
@@ -224,6 +226,11 @@ function MetricChart({ title, unit, data, series, bases, fitAxis, pinnedIndex, o
   const axis = computeAxis(values, effectiveMode);
 
   const marked = markers && data.some(row => series.some(s => riseOf(row, s.key) !== null));
+  // The measured width of the chart on the page and on the full screen (null until measured):
+  // a narrow chart leaves out the turned unit label, and a dense one its plain dots.
+  const [widths, setWidths] = useState<{ page: number | null; large: number | null }>({ page: null, large: null });
+  const measure = (key: 'page' | 'large') => (width: number) =>
+    setWidths(current => (current[key] === width ? current : { ...current, [key]: width }));
 
   return (
     <section ref={sectionRef} className="p-6 bg-surface/40 border-t border-accent/20" aria-label={title}>
@@ -251,7 +258,11 @@ function MetricChart({ title, unit, data, series, bases, fitAxis, pinnedIndex, o
           </>
         }
       >
-      {large => reported ? (
+      {large => {
+        const width = large ? widths.large : widths.page;
+        const narrow = isNarrowChart(width);
+        const dots = showsDots(width, rows.length);
+        return reported ? (
         <>
           {/* The axis switch is shown once, on the page; the full screen keeps the reader's choice. */}
           {!large && axis && (
@@ -280,10 +291,10 @@ function MetricChart({ title, unit, data, series, bases, fitAxis, pinnedIndex, o
             </p>
           )}
           <div className={large ? 'flex-1 min-h-[200px] w-full' : 'h-[300px] w-full'}>
-            <ResponsiveContainer width="100%" height="100%">
+            <ResponsiveContainer width="100%" height="100%" onResize={measure(large ? 'large' : 'page')}>
               <LineChart
                 data={rows}
-                margin={{ top: 10, right: 30, left: 20, bottom: 10 }}
+                margin={chartMargin(narrow)}
                 syncId={SYNC_ID}
                 onMouseMove={state => onHover(pointIndex(state))}
                 onMouseLeave={() => onHover(null)}
@@ -304,7 +315,8 @@ function MetricChart({ title, unit, data, series, bases, fitAxis, pinnedIndex, o
                         ticks,
                         tickFormatter: (value: number) => formatTick(value, last - first),
                       }
-                    : {})}
+                    : { tickFormatter: commitTick })}
+                  {...COMMIT_AXIS}
                   stroke="var(--accent)"
                   tick={{ fill: 'var(--accent)', fontSize: fontSize(large), fontFamily: 'monospace' }}
                   tickMargin={12}
@@ -323,7 +335,10 @@ function MetricChart({ title, unit, data, series, bases, fitAxis, pinnedIndex, o
                   domain={axis ? axis.domain : ['auto', 'auto']}
                   ticks={axis?.ticks}
                   interval={axis ? 0 : 'preserveEnd'}
-                  label={{ value: axisUnit, angle: -90, position: 'insideLeft', fill: 'var(--accent)', fontSize: fontSize(large), fontFamily: 'monospace' }}
+                  // As wide as the longest tick label, so exact numbers and bytes are never cut.
+                  width="auto"
+                  // In the margin left of the tick labels, so it never covers them.
+                  label={narrow ? undefined : { value: axisUnit, angle: -90, position: 'insideLeft', fill: 'var(--accent)', fontSize: fontSize(large), fontFamily: 'monospace' }}
                 />
                 <Tooltip
                   contentStyle={{
@@ -393,7 +408,7 @@ function MetricChart({ title, unit, data, series, bases, fitAxis, pinnedIndex, o
                     stroke={s.color}
                     strokeWidth={2}
                     strokeDasharray={s.dash}
-                    dot={pointDot(s, markers, 4)}
+                    dot={pointDot(s, markers, 4, dots)}
                     activeDot={pointDot(s, markers, 5)}
                   />
                 ))}
@@ -429,7 +444,8 @@ function MetricChart({ title, unit, data, series, bases, fitAxis, pinnedIndex, o
         </>
       ) : (
         <p className="text-xs text-accent/60 uppercase">Not reported in these snapshots.</p>
-      )}
+      );
+      }}
       </ChartFullscreen>
     </section>
   );

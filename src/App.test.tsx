@@ -3920,3 +3920,39 @@ describe('snapshot order and repeated commits', () => {
     expect(rows[1]).toHaveTextContent('aaaaaaa');
   });
 });
+
+describe('Chart axis on a dense history (#60)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.localStorage.clear();
+    drawCharts.drawn = true;
+  });
+  afterEach(() => {
+    drawCharts.drawn = false;
+  });
+
+  const commitLabels = (chart: string) =>
+    [...screen.getByRole('region', { name: chart }).querySelectorAll('.recharts-xAxis-tick-labels .recharts-cartesian-axis-tick-value')]
+      .map(label => label.textContent);
+
+  it('labels the first and the last commit of a long history', async () => {
+    const commits = Array.from({ length: 60 }, (_, i) => `c${String(i).padStart(6, '0')}`);
+    fetchHistory.mockResolvedValue({ snapshots: commits.map((commit, i) => snapshot(commit, [fn('mint', 1000 + i)])) });
+    render(<App />);
+    await screen.findByRole('region', { name: 'CPU instructions' });
+
+    const labels = commitLabels('CPU instructions');
+    expect(labels[0]).toBe(commits[0]);
+    expect(labels.at(-1)).toBe(commits.at(-1));
+  });
+
+  it('labels a snapshot without a commit as not recorded, not with an empty tick', async () => {
+    fetchHistory.mockResolvedValue({
+      snapshots: [snapshot('aaaaaaa', [fn('mint', 100)]), snapshot('', [fn('mint', 120)]), snapshot('ccccccc', [fn('mint', 130)])],
+    });
+    render(<App />);
+    await screen.findByRole('region', { name: 'CPU instructions' });
+
+    expect(commitLabels('CPU instructions')).toEqual(['aaaaaaa', 'not recorded', 'ccccccc']);
+  });
+});
