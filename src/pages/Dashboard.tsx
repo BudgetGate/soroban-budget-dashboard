@@ -82,8 +82,8 @@ const COMPARE_METRICS: { key: MetricKey; title: string; unit: string }[] = [
   { key: 'cpu_instructions', title: 'metric.cpu_instructions', unit: 'unit.instructions' },
   { key: 'read_bytes', title: 'metric.read_bytes', unit: 'unit.bytes' },
   { key: 'write_bytes', title: 'metric.write_bytes', unit: 'unit.bytes' },
-  { key: 'read_entries', title: 'dashboard.entriesAll', unit: 'unit.entries' },
-  { key: 'write_entries', title: 'dashboard.entriesReadWrite', unit: 'unit.entries' },
+  { key: 'read_entries', title: 'All footprint entries', unit: 'unit.entries' },
+  { key: 'write_entries', title: 'Read-write footprint entries', unit: 'unit.entries' },
 ];
 // One color and one dash pattern per compared function (MAX_COMPARED of each), so lines differ without color.
 const COMPARE_COLORS = ['#00ff9d', '#ff0080', '#00b3ff', '#ffd400', '#b266ff'];
@@ -96,7 +96,7 @@ const ALL_CHART_IDS = [...new Set([...TOTAL_CHART_IDS, ...COMPARE_CHART_IDS])];
 // Read once to screen readers when a commit is chosen; unknown values are said as such, never as 0.
 function announcement(point: ChartPoint, t: Translate, language: string): string {
   const announced = new Intl.NumberFormat(language);
-  const say = (value: number | null) => (value === null ? t('common.notRecorded') : announced.format(value));
+  const say = (value: number | null) => (value === null ? t('tables.notReported') : announced.format(value));
   return t('dashboard.announcement', {
     commit: point.commit || t('common.notRecorded'),
     cpu: say(point.cpu_instructions),
@@ -666,7 +666,7 @@ function HistoryView({ history, fetchInfo, selection: requestedSelection, onSele
             <p className="mt-2 text-[10px] text-[#00ff9d]/60 uppercase">
               {t('dashboard.functionsInTotalNote')}
             </p>
-            <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2" role="group" aria-label={t('dashboard.functionsInTotal', { shown: allFunctions.length - excluded.size, total: allFunctions.length })}>
+            <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2" role="group" aria-label="Functions in the total">
               {allFunctions.map(name => (
                 <label key={name} className="flex items-center gap-2 text-[#00ff9d]/80 cursor-pointer">
                   <input
@@ -756,7 +756,7 @@ function HistoryView({ history, fetchInfo, selection: requestedSelection, onSele
               </p>
             )}
             {timeAxis && timed.skipped > 0 && (
-              <p role="note" aria-label={t('dashboard.noValidTimeOne')} className="px-6 pt-2 text-[10px] text-[#ff0080] uppercase">
+              <p role="note" aria-label="Snapshots left out" className="px-6 pt-2 text-[10px] text-[#ff0080] uppercase">
                 {timed.snapshots.length === 0
                   ? visibleSnapshots.length === 1
                     ? t('dashboard.noValidTimeOne')
@@ -784,14 +784,14 @@ function HistoryView({ history, fetchInfo, selection: requestedSelection, onSele
         </p>
         {selectedFunction === null ? (
           comparison.map(c => (
-            <ErrorBoundary key={c.key} level="section" sectionName={`${c.title} chart`} resetKey={history}>
-              <MetricChart title={c.title} unit={c.unit} data={c.data} series={c.series} bases={c.bases} fitAxis={zoomed} pinnedIndex={chartPinned} onHover={hoverChart} onPin={pinChart} chartId={c.key} mode={axisModes[c.key]} onModeChange={changeAxisMode} markers={markers} regressionLimitPct={thresholds.regressionLimitPct} times={chartTimes} commitNotes={notes} releases={releaseLines} changes={comparedChanges?.[c.key]} />
+            <ErrorBoundary key={c.key} level="section" sectionName={`${c.title.includes('.') ? t(c.title) : c.title} chart`} resetKey={history}>
+              <MetricChart title={c.title.includes('.') ? t(c.title) : c.title} unit={t(c.unit)} data={c.data} series={c.series} bases={c.bases} fitAxis={zoomed} pinnedIndex={chartPinned} onHover={hoverChart} onPin={pinChart} chartId={c.key} mode={axisModes[c.key]} onModeChange={changeAxisMode} markers={markers} regressionLimitPct={thresholds.regressionLimitPct} times={chartTimes} commitNotes={notes} releases={releaseLines} changes={comparedChanges?.[c.key]} />
             </ErrorBoundary>
           ))
         ) : stacked ? (
           COMPARE_METRICS.map(m => (
-            <ErrorBoundary key={m.key} level="section" sectionName={`${m.title} chart`} resetKey={history}>
-              <StackedChart title={m.title} unit={m.unit} metric={m.key} snapshots={visibleSnapshots} pinnedIndex={chartPinned} onHover={hoverChart} onPin={pinChart} releases={releaseLines} />
+            <ErrorBoundary key={m.key} level="section" sectionName={`${m.title.includes('.') ? t(m.title) : m.title} chart`} resetKey={history}>
+              <StackedChart title={m.title.includes('.') ? t(m.title) : m.title} unit={t(m.unit)} metric={m.key} snapshots={visibleSnapshots} pinnedIndex={chartPinned} onHover={hoverChart} onPin={pinChart} releases={releaseLines} />
             </ErrorBoundary>
           ))
         ) : (

@@ -155,7 +155,7 @@ export default function HeatMap({ snapshots, names, startIndex, endIndex, onSele
   const at = { row: Math.min(active.row, rows.length - 1), col: Math.min(active.col, lastCol) };
 
   const describe = (row: number, col: number) =>
-    `${rows[row].name}: ${commitLabel(columns[col], t)}, ${timeLabel(columns[col], t, language)}: ${label} ${cellText(rows[row].cells[col], t, language)}`;
+    `${rows[row].name} at ${commitLabel(columns[col], t)}, ${timeLabel(columns[col], t, language)}: ${label} ${cellText(rows[row].cells[col], t, language)}`;
 
   const moveTo = (row: number, col: number) => {
     const next = { row: Math.max(0, Math.min(rows.length - 1, row)), col: Math.max(0, Math.min(lastCol, col)) };

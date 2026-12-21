@@ -20,7 +20,7 @@ function LimitRanking({ summaries, onSelect }: LimitRankingProps) {
     <section aria-label={t('limits.title')} className="glass-panel p-6 mb-8 font-mono border border-[#00ff9d]/30">
       <div className="flex items-center gap-2 mb-2 text-[#00ff9d]">
         <Gauge className="w-5 h-5" />
-        <h2 className="text-sm font-bold tracking-widest uppercase">{t('limits.title')}</h2>
+        <h3 className="text-sm font-bold tracking-widest uppercase">{t('limits.title')}</h3>
       </div>
       <p className="text-xs text-[#00ff9d]/70 leading-relaxed mb-4">{t('limits.description')}</p>
 
@@ -41,7 +41,6 @@ function LimitRanking({ summaries, onSelect }: LimitRankingProps) {
                   type="button"
                   onClick={() => onSelect(name)}
                   className="text-[#00ff9d] font-bold hover:underline text-left truncate"
-                  aria-label={t('limits.showHistory', { name })}
                 >
                   {name}
                 </button>
@@ -75,7 +74,6 @@ function LimitRanking({ summaries, onSelect }: LimitRankingProps) {
                   type="button"
                   onClick={() => onSelect(name)}
                   className="hover:underline"
-                  aria-label={t('limits.showHistory', { name })}
                 >
                   {name}
                 </button>
