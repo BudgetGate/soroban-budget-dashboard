@@ -1,0 +1,8 @@
+{
+  "name": "budgetgate-dashboard-lighthouse",
+  "private": true,
+  "description": "Lighthouse for .github/workflows/lighthouse.yml, pinned with its own lockfile so CI installs the reviewed tree.",
+  "dependencies": {
+    "lighthouse": "13.9.1"
+  }
+}

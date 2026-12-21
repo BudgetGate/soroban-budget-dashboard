@@ -1,6 +1,7 @@
 import { memo } from 'react';
 import { LineChart, Line, Brush, ResponsiveContainer, XAxis } from 'recharts';
 import type { ChartPoint } from '../metrics';
+import { useI18n } from '../i18n';
 
 export interface IndexRange {
   startIndex: number;
@@ -16,16 +17,17 @@ interface HistoryRangeProps {
 // Chooses the section of the history the charts show. The handles are sliders: drag them,
 // or focus one and use the arrow keys; drag the band between them to move the section.
 function HistoryRange({ data, range, onChange }: HistoryRangeProps) {
+  const { t } = useI18n();
   const whole = range.startIndex === 0 && range.endIndex === data.length - 1;
   const count = range.endIndex - range.startIndex + 1;
 
   return (
-    <section data-print="hide" className="p-6 border-b border-accent/20" aria-label="History range">
+    <section data-print="hide" className="p-6 border-b border-accent/20" aria-label={t('range.aria')}>
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3">
-        <p className="text-xs text-accent uppercase" role="status" aria-label="Visible range">
+        <p className="text-xs text-accent uppercase" role="status" aria-label={t('range.visibleAria')}>
           {whole
-            ? `Showing all ${data.length} snapshots.`
-            : `Showing ${count} of ${data.length} snapshots, ${data[range.startIndex].commit} to ${data[range.endIndex].commit}.`}
+            ? t('range.all', { count: data.length })
+            : t('range.some', { count, total: data.length, from: data[range.startIndex].commit, to: data[range.endIndex].commit })}
         </p>
         <button
           type="button"
@@ -33,7 +35,7 @@ function HistoryRange({ data, range, onChange }: HistoryRangeProps) {
           disabled={whole}
           className="glass-button px-4 py-2 text-xs uppercase disabled:opacity-40 disabled:cursor-not-allowed"
         >
-          Show whole history
+          {t('range.whole')}
         </button>
       </div>
       <div className="h-[70px] w-full">
@@ -59,8 +61,8 @@ function HistoryRange({ data, range, onChange }: HistoryRangeProps) {
           </LineChart>
         </ResponsiveContainer>
       </div>
-      <p className="text-[10px] text-dim uppercase mt-3">
-        Drag the handles or the band, or focus a handle and use the arrow keys. Trend alerts, status cards and tables always use the whole history.
+      <p className="text-[10px] text-accent/60 uppercase mt-3">
+        {t('range.note')}
       </p>
     </section>
   );

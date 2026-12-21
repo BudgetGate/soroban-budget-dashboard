@@ -1,0 +1,61 @@
+name: Lighthouse
+
+# Measures the built page with Lighthouse three times and checks the middle score of each category.
+# Runs on GitHub's runner, needs no service outside GitHub, and works for pull requests from forks.
+on:
+  pull_request:
+    branches: [ "main" ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lighthouse:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+    - name: Use Node.js
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: '24.x'
+
+    - run: npm ci
+    - run: npm run build
+    # Lighthouse has its own lockfile, so the reviewed tree is installed, without install scripts.
+    - run: npm ci --ignore-scripts --no-audit --no-fund --prefix .github/lighthouse
+
+    - name: Run Lighthouse on the built site
+      run: |
+        set -euo pipefail
+        npm run preview -- --host 127.0.0.1 --port 4173 --strictPort > "$RUNNER_TEMP/preview.log" 2>&1 &
+        SERVER=$!
+        trap 'kill "$SERVER" 2>/dev/null || true' EXIT
+        for i in $(seq 1 30); do
+          if curl -sf http://127.0.0.1:4173/ > /dev/null; then break; fi
+          sleep 1
+        done
+        curl -sf http://127.0.0.1:4173/ > /dev/null
+
+        mkdir -p "$RUNNER_TEMP/lighthouse"
+        RUNS=$(node -p "require('./.github/lighthouse-budget.json').runs")
+        for i in $(seq 1 "$RUNS"); do
+          .github/lighthouse/node_modules/.bin/lighthouse http://127.0.0.1:4173/ \
+            --output=json \
+            --output-path="$RUNNER_TEMP/lighthouse/report-$i.json" \
+            --only-categories=performance,accessibility,best-practices \
+            --chrome-flags="--headless=new --no-sandbox --disable-gpu" \
+            --quiet
+        done
+
+    - name: Check middle Lighthouse scores
+      run: node .github/scripts/lighthouse-summary.mjs "$RUNNER_TEMP/lighthouse" .github/lighthouse-budget.json
+
+    - name: Upload Lighthouse reports
+      if: always()
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: lighthouse-report
+        path: ${{ runner.temp }}/lighthouse
+        if-no-files-found: error

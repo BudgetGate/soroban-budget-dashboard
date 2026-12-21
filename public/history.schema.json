@@ -1,0 +1,104 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://budgetgate-dashboard.vercel.app/history.schema.json",
+  "title": "Budget Gate history file",
+  "description": "A history file the Budget Gate dashboard loads. The dashboard owns the wrapper {\"snapshots\": [...]} and the checks below. Each snapshot follows the snapshot format in soroban-budget-core's SCHEMA.md (https://github.com/BudgetGate/soroban-budget-core/blob/main/SCHEMA.md), which owns that format.",
+  "type": "object",
+  "required": ["snapshots"],
+  "properties": {
+    "snapshots": {
+      "type": "array",
+      "description": "Snapshots in any order; the dashboard orders them by generated_at.",
+      "items": { "$ref": "#/$defs/snapshot" }
+    },
+    "dashboard_note": {
+      "description": "Written by the dashboard's download and history generator. Not checked on load."
+    }
+  },
+  "$defs": {
+    "snapshot": {
+      "type": "object",
+      "required": ["schema_version", "commit_sha", "generated_at", "functions"],
+      "properties": {
+        "schema_version": {
+          "enum": ["1.0", "2.0"],
+          "description": "The version of core's snapshot schema this snapshot follows."
+        },
+        "network": {
+          "description": "The network the snapshot was measured on, from core's record (for example testnet or mainnet)."
+        },
+        "generated_at": {
+          "type": "string",
+          "description": "When the snapshot was measured, RFC 3339 in UTC; empty before core filled metadata."
+        },
+        "commit_sha": {
+          "type": "string",
+          "description": "The commit of the contract code that was measured; empty when not given. Snapshots before metadata used \"dynamic\"."
+        },
+        "functions": {
+          "type": "array",
+          "description": "Profiling results, one entry per called function name.",
+          "items": { "$ref": "#/$defs/function" }
+        }
+      }
+    },
+    "function": {
+      "type": "object",
+      "required": [
+        "name",
+        "cpu_instructions",
+        "memory_bytes",
+        "read_bytes",
+        "write_bytes",
+        "pct_of_network_cap"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S",
+          "description": "The function name used for comparison. Core requires it to be unique within a snapshot."
+        },
+        "fixture_id": {
+          "type": "string",
+          "description": "The id of the fixture item that measured this function."
+        },
+        "cpu_instructions": {
+          "$ref": "#/$defs/count",
+          "description": "CPU instructions the RPC's simulation used, with its declaration pad removed."
+        },
+        "memory_bytes": {
+          "type": ["number", "null"],
+          "minimum": 0,
+          "description": "Memory bytes, or null when the RPC did not report memory. null means unknown, not 0."
+        },
+        "read_bytes": {
+          "$ref": "#/$defs/count",
+          "description": "The RPC's diskReadBytes."
+        },
+        "write_bytes": {
+          "$ref": "#/$defs/count",
+          "description": "The RPC's diskWriteBytes."
+        },
+        "read_entries": {
+          "type": ["number", "null"],
+          "minimum": 0,
+          "description": "Ledger entries in the footprint. null or absent in snapshots written before core counted them."
+        },
+        "write_entries": {
+          "type": ["number", "null"],
+          "minimum": 0,
+          "description": "Read-write entries in the footprint. null or absent in snapshots written before core counted them."
+        },
+        "pct_of_network_cap": {
+          "$ref": "#/$defs/count",
+          "description": "The highest percentage of any metric's per-transaction network limit the function uses; 0 when not recorded."
+        }
+      }
+    },
+    "count": {
+      "type": "number",
+      "minimum": 0
+    }
+  }
+}

@@ -1,10 +1,13 @@
-import { memo, useContext, useMemo, useState } from 'react';
+import { memo, useContext, useMemo, useRef, useState } from 'react';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceLine } from 'recharts';
 import { REGRESSION_LIMIT_PCT, riseKey } from '../metrics';
 import { pointIndex, SYNC_ID } from '../chartSync';
 import HelpTip from './HelpTip';
 import { helpFor } from '../metricHelp';
+import { downloadChartPng, findChartSvg } from '../exportPng';
 import type { RelativeBase, SeriesRow } from '../metrics';
+import { changeText, timeText } from '../tooltipChange';
+import type { TooltipChanges } from '../tooltipChange';
 import { formatFull, formatTick, timeTicks, zoneLabel } from '../timeAxis';
 import { exactNumber, formatChange, shortNumber } from '../numbers';
 import type { NumberSettings, Unit } from '../numbers';
@@ -14,6 +17,8 @@ import { computeAxis, DEFAULT_AXIS_MODE, hasExtremeValue, logUseful } from '../a
 import type { AxisMode } from '../axis';
 import AxisModeSwitch from './AxisModeSwitch';
 import SeriesLegend from './SeriesLegend';
+import { ReleaseMarkerLine, ReleaseMarkerList } from './ReleaseMarkers';
+import type { ReleaseMarker } from './ReleaseMarkers';
 
 export interface MetricSeries {
   key: string;
@@ -41,8 +46,15 @@ interface MetricChartProps {
   // Mark the points whose rise since the previous measurement is above the regression limit. The
   // rows must carry the rises (withRegressionMarks); without them nothing is marked.
   markers?: boolean;
+  // The regression limit the rows were marked with; defaults to REGRESSION_LIMIT_PCT.
+  regressionLimitPct?: number;
+  // Release tags whose commit is in the history (#137).
+  releases?: ReleaseMarker[];
   // The rows are the sum over all functions, so a marker refers to the sum, not to one function.
   sum?: boolean;
+  // For each row of data: its full commit, its time and each series' change since the previous
+  // measurement, keyed by series key (#125). Without it the tooltip shows the values only.
+  changes?: (TooltipChanges | undefined)[];
   // The commit chosen for comparison, as an index into data; marked until it is released.
   pinnedIndex: number | null;
   // The commit under the pointer, or null when the pointer leaves. Must be a stable function,
@@ -58,6 +70,7 @@ interface MetricChartProps {
 // Larger labels on the full screen, so they can be read from across a room.
 const fontSize = (large: boolean) => (large ? 14 : 10);
 
+// The same wording and rounding as the tables (numbers.ts).
 function percent(value: number): string {
   return formatChange(value) ?? '';
 }
@@ -97,18 +110,18 @@ function pointDot(s: MetricSeries, markers: boolean, radius: number) {
 }
 
 // A short description of each series for screen readers, since the chart itself is an image.
-function textAlternative(data: SeriesRow[], s: MetricSeries, unit: Unit, settings: NumberSettings, bases?: Record<string, RelativeBase>, markers?: boolean, sum?: boolean, hidden = false): string {
+function textAlternative(data: SeriesRow[], s: MetricSeries, unit: Unit, settings: NumberSettings, bases?: Record<string, RelativeBase>, markers?: boolean, sum?: boolean, hidden = false, regressionLimitPct = REGRESSION_LIMIT_PCT): string {
   if (hidden) return `${s.name}: hidden from the chart.`;
-  return `${describe(data, s, unit, settings, bases)}${markers ? regressionText(data, s, sum) : ''}`;
+  return `${describe(data, s, unit, settings, bases)}${markers ? regressionText(data, s, sum, regressionLimitPct) : ''}`;
 }
 
-function regressionText(data: SeriesRow[], s: MetricSeries, sum?: boolean): string {
+function regressionText(data: SeriesRow[], s: MetricSeries, sum?: boolean, limitPct = REGRESSION_LIMIT_PCT): string {
   const rises = data.flatMap(row => {
     const rise = riseOf(row, s.key);
     return rise === null ? [] : [`${row.commit} ${percent(rise)}`];
   });
   if (rises.length === 0) return '';
-  return ` Rose by more than ${REGRESSION_LIMIT_PCT}% since the previous measurement${sum ? ' (the sum over all functions)' : ''}: ${rises.join(', ')}.`;
+  return ` Rose by more than ${limitPct}% since the previous measurement${sum ? ' (the sum over all functions)' : ''}: ${rises.join(', ')}.`;
 }
 
 function describe(data: SeriesRow[], s: MetricSeries, unit: Unit, settings: NumberSettings, bases?: Record<string, RelativeBase>): string {
@@ -124,13 +137,30 @@ function describe(data: SeriesRow[], s: MetricSeries, unit: Unit, settings: Numb
   return `${s.name}: ${exactNumber(first[s.key] as number, unit, settings.locale)} at ${first.commit}, ${exactNumber(last[s.key] as number, unit, settings.locale)} at ${last.commit}.`;
 }
 
-function MetricChart({ title, unit, data, series, bases, fitAxis, pinnedIndex, onHover, onPin, mode, chartId, onModeChange, markers = false, sum = false, times, commitNotes }: MetricChartProps) {
+function MetricChart({ title, unit, data, series, bases, fitAxis, pinnedIndex, onHover, onPin, mode, chartId, onModeChange, markers = false, sum = false, times, commitNotes, regressionLimitPct = REGRESSION_LIMIT_PCT, releases, changes }: MetricChartProps) {
   const settings = useContext(NumberSettingsContext);
   // The chart's units are the metrics' own: instructions, bytes or entries.
   const numberUnit = unit as Unit;
+  const sectionRef = useRef<HTMLElement>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
+  const handleDownload = () => {
+    const svg = findChartSvg(sectionRef.current);
+    if (!svg) {
+      setExportError('The chart is not ready to export.');
+      return;
+    }
+    setExportError(null);
+    downloadChartPng(svg, title, data).catch(() => setExportError('Could not save the chart as PNG.'));
+  };
   const timed = times !== undefined && times.length > 0;
   // Time mode: each row carries its time, and the axis gets ticks on whole hours, days or months.
   const rows = useMemo(() => (timed ? data.map((row, i) => ({ ...row, time: times[i] })) : data), [timed, data, times]);
+  // The tooltip finds a row's changes by the row itself, so hovering does no work beyond a lookup.
+  const rowIndex = useMemo(() => new Map<unknown, number>(rows.map((row, i) => [row, i])), [rows]);
+  const changesOf = (row: unknown) => {
+    const i = rowIndex.get(row);
+    return i === undefined ? undefined : changes?.[i];
+  };
   const first = timed ? times[0] : 0;
   const last = timed ? times[times.length - 1] : 0;
   const ticks = useMemo(() => (timed ? timeTicks(first, last) : undefined), [timed, first, last]);
@@ -154,6 +184,19 @@ function MetricChart({ title, unit, data, series, bases, fitAxis, pinnedIndex, o
   };
   const only = (key: string) => { setRefused(false); setHiddenKeys(new Set(keys.filter(k => k !== key))); };
   const showAll = () => { setRefused(false); setHiddenKeys(new Set()); };
+  // Release lines for tags whose commit is in the data, ordered by where they sit on the chart.
+  const releaseLines = useMemo(() => {
+    if (!releases || releases.length === 0) return [];
+    return data.flatMap((row, i) => {
+      const rowCommit = row.commit.toLowerCase();
+      if (rowCommit === '') return [];
+      const marker = releases.find(r => {
+        const c = r.commit.toLowerCase();
+        return c === rowCommit || c.startsWith(rowCommit) || rowCommit.startsWith(c);
+      });
+      return marker ? [{ marker, x: timed ? times?.[i] ?? row.commit : row.commit, slot: i }] : [];
+    });
+  }, [releases, data, timed, times]);
   // The reader's notes on the commits in the data, with where each sits on the horizontal axis.
   const noted = commitNotes
     ? data.flatMap((point, i) => (commitNotes[point.commit] !== undefined ? [{ commit: point.commit, text: commitNotes[point.commit], x: timed ? times?.[i] : point.commit }] : []))
@@ -183,15 +226,26 @@ function MetricChart({ title, unit, data, series, bases, fitAxis, pinnedIndex, o
   const marked = markers && data.some(row => series.some(s => riseOf(row, s.key) !== null));
 
   return (
-    <section className="p-6 bg-surface/40 border-t border-accent/20" aria-label={title}>
+    <section ref={sectionRef} className="p-6 bg-surface/40 border-t border-accent/20" aria-label={title}>
+      {exportError && <p role="alert" className="text-[10px] text-alert uppercase mb-2">{exportError}</p>}
       <ChartFullscreen
         title={title}
         available={reported}
+        actions={reported && (
+          <button
+            type="button"
+            onClick={handleDownload}
+            className="glass-button px-2 py-1 text-[10px] uppercase tracking-widest whitespace-nowrap focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+            aria-label={`Download ${title} chart as PNG`}
+          >
+            Download PNG
+          </button>
+        )}
         heading={
           <>
             {title}
             {helpFor(title) && <HelpTip help={helpFor(title)!} />}{' '}
-            <span className="text-dim font-normal">
+            <span className="text-accent/60 font-normal">
               ({relative ? `% change since ${data[0]?.commit ?? 'the first snapshot'}` : unit})
             </span>
           </>
@@ -211,17 +265,17 @@ function MetricChart({ title, unit, data, series, bases, fitAxis, pinnedIndex, o
             </div>
           )}
           {axis && effectiveMode === 'fit' && axis.domain[0] > 0 && (
-            <p className="text-xs text-soft mb-2">
+            <p className="text-xs text-accent/80 mb-2">
               Axis starts at {exactNumber(axis.domain[0], numberUnit, settings.locale)}, not at zero: differences look larger than they are.
             </p>
           )}
           {axis && effectiveMode === 'log' && (
-            <p className="text-xs text-soft mb-2">
+            <p className="text-xs text-accent/80 mb-2">
               Log scale: each gridline is ten times the one below.{values.includes(0) && ' Zeros are drawn on the bottom line at 0.'}
             </p>
           )}
           {axis && effectiveMode !== 'log' && canLog && hasExtremeValue(values) && (
-            <p className="text-xs text-soft mb-2">
+            <p className="text-xs text-accent/80 mb-2">
               One value is far above the others and flattens them. Choose Log to read the rest; no value is hidden.
             </p>
           )}
@@ -239,7 +293,7 @@ function MetricChart({ title, unit, data, series, bases, fitAxis, pinnedIndex, o
                 }}
                 style={{ cursor: 'pointer' }}
               >
-                <CartesianGrid strokeDasharray="2 2" stroke="color-mix(in_srgb,var(--accent)_10%,transparent)" vertical={false} />
+                <CartesianGrid strokeDasharray="2 2" stroke="color-mix(in srgb, var(--accent) 10%, transparent)" vertical={false} />
                 <XAxis
                   dataKey={timed ? 'time' : 'commit'}
                   {...(timed
@@ -277,7 +331,11 @@ function MetricChart({ title, unit, data, series, bases, fitAxis, pinnedIndex, o
                     border: '1px solid var(--accent)',
                     borderRadius: '0px',
                     padding: '12px',
-                    fontFamily: 'monospace'
+                    fontFamily: 'monospace',
+                    // Fits a 320 px screen: long change lines wrap instead of widening the box.
+                    maxWidth: 'min(22rem, calc(100vw - 4rem))',
+                    whiteSpace: 'normal',
+                    overflowWrap: 'anywhere',
                   }}
                   itemStyle={{ color: 'var(--ink)', padding: '4px 0', fontSize: '12px' }}
                   labelStyle={{ color: 'var(--accent)', marginBottom: '8px', fontWeight: 'bold', fontSize: '12px' }}
@@ -285,20 +343,30 @@ function MetricChart({ title, unit, data, series, bases, fitAxis, pinnedIndex, o
                     const n = Number(value);
                     const text = !relative ? exactNumber(n, numberUnit, settings.locale) : n === 0 ? '0% (no change)' : percent(n);
                     const rise = markers ? riseOf(item.payload as SeriesRow | undefined, String(item.dataKey)) : null;
-                    if (rise === null) return text;
-                    return `${text} ◆ ${percent(rise)} since the previous measurement${sum ? ' (sum of all functions)' : ''}`;
+                    const change = changesOf(item.payload)?.series[String(item.dataKey)];
+                    const changed = change ? changeText(change, sum) : '';
+                    const shown = changed ? `${text} · ${changed}` : text;
+                    if (rise === null) return shown;
+                    return `${shown} ◆ ${percent(rise)} since the previous measurement${sum ? ' (sum of all functions)' : ''}`;
                   }}
                   labelFormatter={(label, payload) => {
                     const commit = timed ? payload?.[0]?.payload?.commit : String(label);
                     const note = typeof commit === 'string' ? commitNotes?.[commit] : undefined;
-                    const text = timed ? `${formatFull(Number(label))}${commit ? ` · ${commit}` : ''}` : String(label);
+                    const point = changesOf(payload?.[0]?.payload);
+                    // With changes: the full commit and the snapshot's time, not only seven characters.
+                    const text = point
+                      ? `${point.commit || 'commit not recorded'} · ${timed ? formatFull(Number(label)) : timeText(point.generatedAt)}`
+                      : timed ? `${formatFull(Number(label))}${commit ? ` · ${commit}` : ''}` : String(label);
                     return note !== undefined ? `${text}: ${note}` : text;
                   }}
-                  cursor={{ stroke: 'color-mix(in_srgb,var(--accent)_50%,transparent)', strokeWidth: 1, strokeDasharray: '4 4' }}
+                  cursor={{ stroke: 'color-mix(in srgb, var(--accent) 50%, transparent)', strokeWidth: 1, strokeDasharray: '4 4' }}
                   // Each chart keeps its tooltip inside its own box, so they never overlap or leave the screen.
                   allowEscapeViewBox={{ x: false, y: false }}
                   isAnimationActive={false}
                 />
+                {releaseLines.map(r => (
+                  <ReleaseMarkerLine key={`release-${r.marker.commit}-${r.x}`} x={r.x} names={r.marker.names} slot={r.slot} />
+                ))}
                 {noted.map(n => (
                   <ReferenceLine key={`note-${n.commit}`} x={n.x} stroke="var(--alert)" strokeDasharray="3 3" label={{ value: 'note', position: 'insideTopLeft', fill: 'var(--alert)', fontSize: 10, fontFamily: 'monospace' }} />
                 ))}
@@ -332,8 +400,9 @@ function MetricChart({ title, unit, data, series, bases, fitAxis, pinnedIndex, o
               </LineChart>
             </ResponsiveContainer>
           </div>
+          <ReleaseMarkerList title={title} markers={releaseLines.map(r => r.marker)} />
           {noted.length > 0 && (
-            <ul aria-label={`${title} notes`} className="mt-3 space-y-1 text-[10px] text-soft">
+            <ul aria-label={`${title} notes`} className="mt-3 space-y-1 text-[10px] text-accent/80">
               {noted.map(n => <li key={n.commit} className="break-words"><span className="text-alert font-bold">Note on {n.commit}:</span> {n.text}</li>)}
             </ul>
           )}
@@ -341,25 +410,25 @@ function MetricChart({ title, unit, data, series, bases, fitAxis, pinnedIndex, o
             <SeriesLegend title={title} series={series} hidden={hidden} onToggle={toggle} onOnly={only} onShowAll={showAll} refused={refused} />
           )}
           {timed && (
-            <p className="text-[10px] text-soft mt-2" role="note" aria-label="Time axis">
+            <p className="text-[10px] text-accent/70 mt-2" role="note" aria-label="Time axis">
               Times are in your time zone: {zoneLabel(first)}. From {formatFull(first)} to {formatFull(last)}.
             </p>
           )}
           {marked && (
-            <p className="text-[10px] text-soft uppercase mt-2">
-              ◆ A diamond marks a rise of more than {REGRESSION_LIMIT_PCT}% since the previous measurement.
+            <p className="text-[10px] text-accent/70 uppercase mt-2">
+              ◆ A diamond marks a rise of more than {regressionLimitPct}% since the previous measurement.
               {sum && ' With all functions selected, a marker refers to the sum over all functions, not to one function.'}
             </p>
           )}
           {notes.map(note => (
-            <p key={note} className={`${large ? 'text-xs' : 'text-[10px]'} text-soft uppercase mt-2`}>{note}</p>
+            <p key={note} className={`${large ? 'text-xs' : 'text-[10px]'} text-accent/70 uppercase mt-2`}>{note}</p>
           ))}
           <ul className="sr-only" aria-label={`${title} summary`}>
-            {series.map(s => <li key={s.key}>{textAlternative(data, s, numberUnit, settings, bases, markers, sum, hidden.has(s.key))}</li>)}
+            {series.map(s => <li key={s.key}>{textAlternative(data, s, numberUnit, settings, bases, markers, sum, hidden.has(s.key), regressionLimitPct)}</li>)}
           </ul>
         </>
       ) : (
-        <p className="text-xs text-dim uppercase">Not reported in these snapshots.</p>
+        <p className="text-xs text-accent/60 uppercase">Not reported in these snapshots.</p>
       )}
       </ChartFullscreen>
     </section>

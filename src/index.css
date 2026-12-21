@@ -67,6 +67,16 @@
 }
 
 @layer base {
+  :root {
+    --green: #00ff9d;
+    --pink: #ff4db2;
+    --bg: #030303;
+    --text: #cffff0;
+    --muted: #8de8c8;
+    --border: rgba(0, 255, 157, 0.35);
+    --grid: rgba(0, 255, 157, 0.14);
+  }
+
   body {
     background-color: var(--surface);
     background-image: 
@@ -140,7 +150,7 @@
     left: 0;
     bottom: 0;
     right: 0;
-    background: linear-gradient(rgba(18, 16, 16, 0) 50%, rgba(0, 0, 0, 0.25) 50%), linear-gradient(90deg, rgba(255, 0, 0, 0.06), rgba(0, 255, 0, 0.02), rgba(0, 0, 255, 0.06));
+    background: linear-gradient(rgba(18, 16, 16, 0) 50%, rgba(0, 0, 0, 0.1) 50%), linear-gradient(90deg, rgba(255, 0, 0, 0.03), rgba(0, 255, 0, 0.01), rgba(0, 0, 255, 0.03));
     z-index: 2;
     background-size: 100% 2px, 3px 100%;
     pointer-events: none;
