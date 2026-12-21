@@ -1,0 +1,8 @@
+{
+  "runs": 3,
+  "limits": {
+    "performance": 0.70,
+    "accessibility": 0.90,
+    "best-practices": 0.90
+  }
+}

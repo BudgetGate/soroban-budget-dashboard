@@ -68,8 +68,9 @@ describe('LoadingSkeleton', () => {
     const cards = render(
       <StatusCards
         latestSnapshot={{ schema_version: '2.0', network: 'testnet', generated_at: '', commit_sha: 'abc1234', functions: [] }}
-        hasRegression={false}
-        hasComparison
+        regression={{ comparable: true, hasRegression: false, affectedFunctions: 0, affectedMetrics: [] }}
+        offenders={[]}
+        onSelect={() => {}}
         functionCount={2}
       />
     );
@@ -82,6 +83,11 @@ describe('LoadingSkeleton', () => {
         unit="instructions"
         data={[{ commit: 'abc1234', cpu_instructions: 100 }]}
         series={[{ key: 'cpu_instructions', name: 'CPU_INSTRUCTIONS', color: '#00ff9d' }]}
+        pinnedIndex={null}
+        onHover={() => {}}
+        onPin={() => {}}
+        chartId="cpu_instructions"
+        onModeChange={() => {}}
       />
     );
     const realSection = chart.container.querySelector('section')?.className;

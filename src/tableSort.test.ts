@@ -6,11 +6,16 @@ import type { SortSpec, SummarySortKey } from './tableSort';
 function row(overrides: Partial<FunctionRow> = {}): FunctionRow {
   return {
     commit: 'bbbbbbb',
+    commitSha: 'bbbbbbb000000000000000000000000000000000',
     generatedAt: '2026-08-02T12:00:00Z',
     present: true,
     repeated: false,
     values: { cpu_instructions: null, read_bytes: null, write_bytes: null, read_entries: null, write_entries: null },
     changePct: { cpu_instructions: null, read_bytes: null, write_bytes: null, read_entries: null, write_entries: null },
+    change: { cpu_instructions: null, read_bytes: null, write_bytes: null, read_entries: null, write_entries: null },
+    base: { cpu_instructions: null, read_bytes: null, write_bytes: null, read_entries: null, write_entries: null },
+    memory: null,
+    memoryChangePct: null,
     pctOfNetworkCap: null,
     ...overrides,
   };
@@ -26,7 +31,7 @@ function measured(cpu: number | null, change: number | null = null, overrides: P
 }
 
 function summary(name: string, latest: FunctionRow, inLatestSnapshot = true): FunctionSummary {
-  return { name, latest, inLatestSnapshot };
+  return { name, latest, inLatestSnapshot, recent: [latest], stability: { metric: 'cpu_instructions', measurements: 1, changes: 0, changedCount: 0, usualAbsPct: null, largestAbsPct: null, latest: null, enough: false } };
 }
 
 const names = (summaries: FunctionSummary[]) => summaries.map(s => s.name);

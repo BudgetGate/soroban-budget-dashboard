@@ -2,13 +2,23 @@
 @import "tailwindcss";
 
 @layer base {
+  :root {
+    --green: #00ff9d;
+    --pink: #ff4db2;
+    --bg: #030303;
+    --text: #cffff0;
+    --muted: #8de8c8;
+    --border: rgba(0, 255, 157, 0.35);
+    --grid: rgba(0, 255, 157, 0.14);
+  }
+
   body {
-    background-color: #030303;
+    background-color: var(--bg);
     background-image: 
       radial-gradient(circle at 10% 10%, rgba(0, 255, 157, 0.05) 0%, transparent 40%),
       radial-gradient(circle at 90% 90%, rgba(255, 0, 128, 0.05) 0%, transparent 40%);
     background-attachment: fixed;
-    color: #00ff9d;
+    color: var(--green);
     font-family: 'JetBrains Mono', 'Fira Code', monospace;
     min-height: 100vh;
     margin: 0;
@@ -68,9 +78,147 @@
     left: 0;
     bottom: 0;
     right: 0;
-    background: linear-gradient(rgba(18, 16, 16, 0) 50%, rgba(0, 0, 0, 0.25) 50%), linear-gradient(90deg, rgba(255, 0, 0, 0.06), rgba(0, 255, 0, 0.02), rgba(0, 0, 255, 0.06));
+    background: linear-gradient(rgba(18, 16, 16, 0) 50%, rgba(0, 0, 0, 0.1) 50%), linear-gradient(90deg, rgba(255, 0, 0, 0.03), rgba(0, 255, 0, 0.01), rgba(0, 0, 255, 0.03));
     z-index: 2;
     background-size: 100% 2px, 3px 100%;
     pointer-events: none;
+  }
+}
+
+/* Printing (#159): dark text on white, without controls or effects, and without cutting a chart
+   or a table row between pages. Chart lines print black; each series keeps its dash pattern, so
+   series stay apart in black and white. */
+@media print {
+  @page {
+    margin: 12mm;
+  }
+
+  html,
+  body {
+    background: #fff !important;
+    color: #000 !important;
+  }
+
+  body::after {
+    display: none !important;
+  }
+
+  *,
+  *::before,
+  *::after {
+    background: transparent !important;
+    color: #000 !important;
+    border-color: #999 !important;
+    box-shadow: none !important;
+    text-shadow: none !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    animation: none !important;
+    transition: none !important;
+    opacity: 1 !important;
+  }
+
+  /* Controls: they do nothing on paper. A function name is a button, so plain buttons print as text. */
+  input,
+  select,
+  fieldset,
+  [role='combobox'],
+  .glass-button,
+  [data-print='hide'] {
+    display: none !important;
+  }
+
+  button {
+    border: 0 !important;
+    padding: 0 !important;
+    font: inherit;
+    text-decoration: none !important;
+  }
+
+  .print-summary {
+    display: block !important;
+    margin-bottom: 8mm;
+    border: 1px solid #000 !important;
+    padding: 4mm;
+  }
+
+  .print-summary h2 {
+    font-size: 14pt;
+    font-weight: bold;
+    margin-bottom: 2mm;
+  }
+
+  .print-summary dl div {
+    display: flex;
+    gap: 4mm;
+  }
+
+  .print-summary dt {
+    font-weight: bold;
+    min-width: 32mm;
+  }
+
+  .print-summary dd {
+    word-break: break-all;
+  }
+
+  /* Keep each chart, panel and row on one page; repeat a table's header row on every page. */
+  section,
+  li,
+  tr,
+  .recharts-wrapper {
+    break-inside: avoid;
+  }
+
+  thead {
+    display: table-header-group;
+  }
+
+  /* Fit wide tables to the page instead of cutting their last columns. */
+  table {
+    width: 100% !important;
+    font-size: 8pt !important;
+  }
+
+  th,
+  td {
+    white-space: normal !important;
+    padding: 1mm 1.5mm !important;
+  }
+
+  .overflow-x-auto,
+  .overflow-hidden {
+    overflow: visible !important;
+  }
+
+  .recharts-line-curve,
+  .recharts-reference-line-line {
+    stroke: #000 !important;
+  }
+
+  .recharts-dot,
+  .recharts-active-dot circle {
+    fill: #000 !important;
+    stroke: #000 !important;
+  }
+
+  .recharts-cartesian-grid line {
+    stroke: #ccc !important;
+  }
+
+  .recharts-text,
+  .recharts-label,
+  .recharts-legend-item-text {
+    fill: #000 !important;
+    color: #000 !important;
+  }
+
+  .recharts-cartesian-axis-line {
+    stroke: #000 !important;
+  }
+
+  .recharts-legend-item line,
+  .recharts-legend-item path {
+    stroke: #000 !important;
   }
 }

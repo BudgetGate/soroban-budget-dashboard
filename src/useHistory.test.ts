@@ -1,15 +1,16 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as api from './api';
-import type { SnapshotHistory } from './api';
-import { useHistory } from './useHistory';
+import type { ContractLoad, SnapshotHistory } from './api';
+import { useHistory, useSecondHistory } from './useHistory';
 
 vi.mock('./api', async () => {
   const actual = await vi.importActual<typeof import('./api')>('./api');
-  return { ...actual, fetchSnapshotHistory: vi.fn(), githubFetchInfo: vi.fn() };
+  return { ...actual, fetchSnapshotHistory: vi.fn(), fetchHistorySet: vi.fn(), githubFetchInfo: vi.fn() };
 });
 
 const fetchHistory = vi.mocked(api.fetchSnapshotHistory);
+const fetchSet = vi.mocked(api.fetchHistorySet);
 const info = { fetchedAt: new Date(1000), freshUntil: new Date(61_000) };
 
 function historyOf(commit: string): SnapshotHistory {
@@ -76,32 +77,66 @@ describe('useHistory', () => {
     expect(result.current.state).toEqual({ status: 'loading' });
   });
 
-  it('loads the same source again, keeping the copy already shown meanwhile', async () => {
+  it('loads the same source again', async () => {
     const requests = controlledFetches();
     const { result } = renderHook(() => useHistory());
     await act(async () => requests[0].resolve(historyOf('old')));
 
     act(() => result.current.load(''));
-    expect(result.current.state).toEqual({
-      status: 'loading',
-      previous: { status: 'ready', history: historyOf('old'), fetchInfo: null },
-    });
+    expect(result.current.state).toMatchObject({ status: 'ready', history: historyOf('old') });
+    expect(result.current.refresh).toEqual({ status: 'refreshing' });
     await act(async () => requests[1].resolve(historyOf('new')));
     expect(result.current.state).toMatchObject({ status: 'ready', history: historyOf('new') });
+    expect(result.current.refresh).toBeNull();
   });
 
-  it('keeps nothing back for another source, or for a retry of one that failed', async () => {
+  it.each([failure, rateLimit])('keeps the loaded history when a refresh fails: $message', async error => {
     const requests = controlledFetches();
     const { result } = renderHook(() => useHistory());
-    await act(async () => requests[0].resolve(historyOf('sample')));
+    await act(async () => requests[0].resolve(historyOf('old')));
 
-    // The sample numbers must not stand in for a real source while it loads.
-    act(() => result.current.load('https://example.test/h.json'));
+    act(() => result.current.load(''));
+    await act(async () => requests[1].reject(error));
+    expect(result.current.state).toMatchObject({ status: 'ready', history: historyOf('old') });
+    expect(result.current.refresh).toEqual({ status: 'failed', error, failedAt: expect.any(Date), loadedAt: expect.any(Date) });
+
+    // A second try starts from the same old data.
+    act(() => result.current.load(''));
+    expect(result.current.state).toMatchObject({ status: 'ready', history: historyOf('old') });
+    expect(result.current.refresh).toEqual({ status: 'refreshing' });
+    await act(async () => requests[2].resolve(historyOf('new')));
+    expect(result.current.state).toMatchObject({ status: 'ready', history: historyOf('new') });
+    expect(result.current.refresh).toBeNull();
+  });
+
+  it('never shows the old history for another source, also when that one fails', async () => {
+    const requests = controlledFetches();
+    const { result } = renderHook(() => useHistory());
+    await act(async () => requests[0].resolve(historyOf('old')));
+
+    act(() => result.current.load('https://example.test/b.json'));
     expect(result.current.state).toEqual({ status: 'loading' });
-
+    expect(result.current.refresh).toBeNull();
     await act(async () => requests[1].reject(failure));
-    act(() => result.current.load('https://example.test/h.json'));
+    expect(result.current.state).toEqual({ status: 'failed', error: failure });
+    expect(result.current.refresh).toBeNull();
+
+    // Nor when the first source is asked for again: its history was dropped.
+    act(() => result.current.load(''));
     expect(result.current.state).toEqual({ status: 'loading' });
+  });
+
+  it('shows a refresh that finds an empty history as empty', async () => {
+    const requests = controlledFetches();
+    const { result } = renderHook(() => useHistory());
+    await act(async () => requests[0].resolve(historyOf('old')));
+    act(() => result.current.load(''));
+    await act(async () => requests[1].resolve({ snapshots: [] }));
+    expect(result.current.state).toEqual({ status: 'empty' });
+
+    act(() => result.current.load(''));
+    await act(async () => requests[2].reject(failure));
+    expect(result.current.state).toEqual({ status: 'failed', error: failure });
   });
 
   it('ignores an old answer that arrives before the newer one', async () => {
@@ -127,5 +162,104 @@ describe('useHistory', () => {
     await act(async () => requests[0].resolve(historyOf('a')));
     expect(result.current.source).toBe('https://example.test/b.json');
     expect(result.current.state).toMatchObject({ status: 'ready', history: historyOf('b') });
+  });
+});
+
+describe('useSecondHistory', () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    vi.mocked(api.githubFetchInfo).mockReturnValue(info);
+  });
+
+  it('loads nothing until a source is given', () => {
+    const { result } = renderHook(() => useSecondHistory());
+    expect(result.current).toMatchObject({ source: null, state: null });
+    expect(fetchHistory).not.toHaveBeenCalled();
+  });
+
+  it('loads a source, keeps a failure to itself, and clears', async () => {
+    const requests = controlledFetches();
+    const { result } = renderHook(() => useSecondHistory());
+
+    act(() => result.current.load('https://example.test/b.json'));
+    expect(result.current).toMatchObject({ source: 'https://example.test/b.json', state: { status: 'loading' } });
+    await act(async () => requests[0].reject(new Error('broken')));
+    expect(result.current.state).toMatchObject({ status: 'failed', error: { message: 'broken' } });
+
+    act(() => result.current.load('https://example.test/c.json'));
+    await act(async () => requests[1].resolve(historyOf('c')));
+    expect(result.current.state).toEqual({ status: 'ready', history: historyOf('c'), fetchInfo: null });
+
+    act(() => result.current.clear());
+    expect(result.current).toMatchObject({ source: null, state: null });
+    expect(fetchHistory).toHaveBeenCalledTimes(2);
+  });
+
+  it('ignores an answer that arrives after clearing', async () => {
+    const requests = controlledFetches();
+    const { result } = renderHook(() => useSecondHistory());
+    act(() => result.current.load('https://example.test/b.json'));
+    act(() => result.current.clear());
+    await act(async () => requests[0].resolve(historyOf('b')));
+    expect(result.current.state).toBeNull();
+  });
+});
+
+describe('useHistory with an index', () => {
+  const entries = [{ name: 'Token', path: 'token/history.json' }];
+  const contracts: ContractLoad[] = [{
+    name: 'Token',
+    path: 'token/history.json',
+    source: 'https://example.test/token/history.json',
+    status: 'ready',
+    history: historyOf('aaaaaaa'),
+    error: null,
+    fetchInfo: null,
+  }];
+  const set = { kind: 'index' as const, index: { entries }, contracts };
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    vi.mocked(api.githubFetchInfo).mockReturnValue(info);
+    fetchHistory.mockResolvedValue(historyOf('sample'));
+  });
+
+  it('loads an index source through fetchHistorySet, not the single-history loader', async () => {
+    fetchSet.mockResolvedValue(set);
+    const { result } = renderHook(() => useHistory());
+
+    act(() => result.current.load('https://example.test/index.json'));
+    await waitFor(() => expect(result.current.state).toEqual({
+      status: 'index', index: set.index, contracts, fetchInfo: null,
+    }));
+    expect(fetchSet).toHaveBeenCalledExactlyOnceWith('https://example.test/index.json');
+    // Only the sample data loaded on mount went through the single-history loader.
+    expect(fetchHistory).toHaveBeenCalledExactlyOnceWith('');
+  });
+
+  it('keeps the index on screen while it reloads', async () => {
+    let resolve: (value: typeof set) => void = () => {};
+    fetchSet.mockImplementation(() => new Promise(res => { resolve = res; }));
+    const { result } = renderHook(() => useHistory());
+    act(() => result.current.load('https://example.test/index.json'));
+    await act(async () => resolve(set));
+
+    act(() => result.current.load('https://example.test/index.json'));
+    expect(result.current.state).toMatchObject({ status: 'index', contracts });
+    expect(result.current.refresh).toEqual({ status: 'refreshing' });
+    await act(async () => resolve({ ...set, contracts: [] }));
+    expect(result.current.state).toMatchObject({ status: 'index', contracts: [] });
+    expect(result.current.refresh).toBeNull();
+  });
+
+  it('drops the index at once when another source is loaded', async () => {
+    fetchSet.mockResolvedValue(set);
+    fetchHistory.mockReturnValue(new Promise(() => {}));
+    const { result } = renderHook(() => useHistory());
+    act(() => result.current.load('https://example.test/index.json'));
+    await waitFor(() => expect(result.current.state.status).toBe('index'));
+
+    act(() => result.current.load('https://example.test/history.json'));
+    expect(result.current.state).toEqual({ status: 'loading' });
   });
 });

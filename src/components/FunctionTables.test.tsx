@@ -7,19 +7,27 @@ import { FunctionHistoryTable, FunctionsTable } from './FunctionTables';
 function row(cpu: number | null, change: number | null = null, overrides: Partial<FunctionRow> = {}): FunctionRow {
   return {
     commit: 'bbbbbbb',
+    commitSha: 'bbbbbbb000000000000000000000000000000000',
     generatedAt: '2026-08-02T12:00:00Z',
     present: true,
     repeated: false,
     values: { cpu_instructions: cpu, read_bytes: null, write_bytes: null, read_entries: null, write_entries: null },
     changePct: { cpu_instructions: change, read_bytes: null, write_bytes: null, read_entries: null, write_entries: null },
+    change: { cpu_instructions: null, read_bytes: null, write_bytes: null, read_entries: null, write_entries: null },
+    base: { cpu_instructions: null, read_bytes: null, write_bytes: null, read_entries: null, write_entries: null },
+    memory: null,
+    memoryChangePct: null,
     pctOfNetworkCap: null,
     ...overrides,
   };
 }
 
 function summary(name: string, cpu: number | null, change: number | null = null, inLatestSnapshot = true): FunctionSummary {
-  return { name, latest: row(cpu, change), inLatestSnapshot };
+  const latest = row(cpu, change);
+  return { name, latest, inLatestSnapshot, recent: [latest], stability: { metric: 'cpu_instructions', measurements: 1, changes: 0, changedCount: 0, usualAbsPct: null, largestAbsPct: null, latest: null, enough: false } };
 }
+
+const TEST_CONTEXT = { source: 'https://example.test/history.json', network: 'testnet', commit: 'bbbbbbb', generatedAt: '2026-08-02T12:00:00Z' };
 
 // The function names a table shows, in the order it shows them.
 function shownNames(table: HTMLElement): (string | null)[] {
@@ -27,7 +35,7 @@ function shownNames(table: HTMLElement): (string | null)[] {
 }
 
 function renderFunctions(summaries: FunctionSummary[], sourceKey = 'https://example.test/history.json') {
-  return render(<FunctionsTable summaries={summaries} onSelect={vi.fn()} sourceKey={sourceKey} />);
+  return render(<FunctionsTable summaries={summaries} onSelect={vi.fn()} sourceKey={sourceKey} repo={null} context={TEST_CONTEXT} mode="percent" />);
 }
 
 const summaries = [
@@ -200,7 +208,7 @@ describe('sorting a function history', () => {
   ];
 
   it('opens newest first, sorts by a column, and returns to newest first', () => {
-    render(<FunctionHistoryTable name="mint" rows={rows} onBack={vi.fn()} />);
+    render(<FunctionHistoryTable name="mint" rows={rows} onBack={vi.fn()} context={TEST_CONTEXT} repo={null} highlightedIndex={null} pinnedIndex={null} onOpen={vi.fn()} mode="percent" />);
     const table = screen.getByRole('table');
     const heading = () => within(table).getByRole('button', { name: /^CPU instructions/ });
     expect(screen.getByText(/Newest first\./)).toBeInTheDocument();
@@ -220,7 +228,7 @@ describe('sorting a function history', () => {
   });
 
   it('sorts by time and by change, including from the narrow-screen control', () => {
-    render(<FunctionHistoryTable name="mint" rows={rows} onBack={vi.fn()} />);
+    render(<FunctionHistoryTable name="mint" rows={rows} onBack={vi.fn()} context={TEST_CONTEXT} repo={null} highlightedIndex={null} pinnedIndex={null} onOpen={vi.fn()} mode="percent" />);
     const table = screen.getByRole('table');
     fireEvent.click(within(table).getByRole('button', { name: /^Generated/ }));
     expect(shownNames(table)).toEqual(['aaaaaaa', 'bbbbbbb', 'ccccccc', 'ddddddd']);

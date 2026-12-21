@@ -1,95 +1,208 @@
-import { memo } from 'react';
+import { memo, useContext, useEffect, useState } from 'react';
 import { TrendingUp, CheckCircle2 } from 'lucide-react';
 import { CAP_HORIZON_COMMITS, CAP_WARNING_PCT, CAP_WINDOW, CREEP_RISES, CREEP_TOTAL_PCT } from '../trends';
+import { METRIC_LABELS } from '../metrics';
 import type { CapTrend, CreepTrend, Trend } from '../trends';
-import type { MetricKey } from '../metrics';
+import { alertId, alertValue, canStoreMutes, loadMutes, muteStatus, saveMutes } from '../mutedAlerts';
+import type { MuteMode, Mutes } from '../mutedAlerts';
+import { DEFAULT_THRESHOLDS } from '../thresholds';
+import type { Thresholds } from '../thresholds';
+import CapProjectionChart from './CapProjectionChart';
+import { formatDecimal, METRIC_UNITS, numberFormatter } from '../numbers';
+import { NumberSettingsContext } from '../numberContext';
+import { Num } from './Num';
+import { ALERT_GUIDE_URL } from '../docsLinks';
+import { useI18n } from '../i18n';
+import type { Translate } from '../i18n';
 
-const METRIC_LABELS: Record<MetricKey, string> = {
-  cpu_instructions: 'CPU instructions',
-  read_bytes: 'Read bytes',
-  write_bytes: 'Write bytes',
-  read_entries: 'All entries',
-  write_entries: 'Read-write entries',
-};
-
+const oneDecimal = (n: number) => formatDecimal(n);
+// The muted list names the value it was muted at in plain digits (#217).
 const integer = new Intl.NumberFormat('en-US');
-const oneDecimal = (n: number) => String(Math.round(n * 10) / 10);
 
 function CapLine({ trend }: { trend: CapTrend }) {
+  const { t } = useI18n();
+  const limitPct = trend.limitPct ?? CAP_WARNING_PCT;
   const latest = trend.recent[trend.recent.length - 1];
   return (
     <>
       <p>
-        Share of network cap {oneDecimal(latest)}%:{' '}
+        {t('alerts.capShare', { pct: oneDecimal(latest) })}{' '}
         {trend.commitsToWarning === 0
-          ? `at or above ${CAP_WARNING_PCT}%`
-          : `projected to reach ${CAP_WARNING_PCT}% in about ${trend.commitsToWarning} commit${trend.commitsToWarning === 1 ? '' : 's'} (+${oneDecimal(trend.slope)} points per commit)`}
+          ? `at or above ${limitPct}%`
+          : `projected to reach ${limitPct}% in about ${trend.commitsToWarning} commit${trend.commitsToWarning === 1 ? '' : 's'} (+${oneDecimal(trend.slope)} points per commit)`}
       </p>
-      <p className="text-[#00ff9d]/50">Last {trend.recent.length}: {trend.recent.map(p => `${oneDecimal(p)}%`).join(', ')}</p>
+      <p className="text-[#00ff9d]/50">{t('alerts.last', { count: trend.recent.length, values: trend.recent.map(p => `${oneDecimal(p)}%`).join(', ') })}</p>
+      <CapProjectionChart trend={trend} />
     </>
   );
 }
 
 function CreepLine({ trend }: { trend: CreepTrend }) {
+  const { t } = useI18n();
+  const settings = useContext(NumberSettingsContext);
+  const limitPct = trend.limitPct ?? CREEP_TOTAL_PCT;
+  const format = numberFormatter(trend.values, METRIC_UNITS[trend.metric], settings);
   return (
     <>
       <p>
         {METRIC_LABELS[trend.metric]} rose in each of the last {trend.values.length - 1} measurements, +{oneDecimal(trend.totalPct)}% in total
-        {trend.largestStepPct <= CREEP_TOTAL_PCT && ` (no single step above ${CREEP_TOTAL_PCT}%)`}
+        {trend.largestStepPct <= limitPct && ` (no single step above ${limitPct}%)`}
       </p>
       <p className="text-[#00ff9d]/50">
-        {trend.values.map((v, i) => `${integer.format(v)} (${trend.commits[i] || 'no commit'})`).join(' → ')}
+        {trend.values.map((v, i) => (
+          <span key={i}>
+            {i > 0 && ' → '}
+            <Num shown={format(v)} /> ({trend.commits[i] || t('alerts.noCommit')})
+          </span>
+        ))}
       </p>
     </>
   );
 }
+
+// What the alert is about, in words, for mute and restore buttons.
+function alertLabel(alert: Trend, t: Translate): string {
+  return alert.kind === 'cap'
+    ? t('alerts.capSubject', { name: alert.name })
+    : t('alerts.metricSubject', { metric: t(`metric.${alert.metric}`), name: alert.name });
+}
+
+function formatValue(t: Trend): string {
+  return t.kind === 'cap' ? `${oneDecimal(alertValue(t))}%` : integer.format(alertValue(t));
+}
+
+const MUTE_MODES: { mode: MuteMode; textKey: string; labelKey: string }[] = [
+  { mode: 'until-change', textKey: 'alerts.untilChanges', labelKey: 'alerts.untilChangesLabel' },
+  { mode: 'always', textKey: 'alerts.forGood', labelKey: 'alerts.forGoodLabel' },
+];
+
+const LINK_BUTTON = 'underline hover:text-[#00ff9d] focus-visible:outline focus-visible:outline-1 focus-visible:outline-[#00ff9d]';
 
 interface TrendAlertsProps {
   trends: Trend[];
   capRuleApplies: boolean;
   snapshotCount: number;
   onSelect: (name: string) => void;
+  // The data source the alerts belong to; mutes are kept per source.
+  sourceKey: string;
+  // The limits the reader chose; the constants above are the defaults.
+  thresholds?: Thresholds;
 }
 
 // Functions trending toward a network cap or creeping up over several commits, which the
 // single-commit regression card cannot see.
-function TrendAlerts({ trends, capRuleApplies, snapshotCount, onSelect }: TrendAlertsProps) {
-  const flagged = trends.length > 0;
+function TrendAlerts({ trends, capRuleApplies, snapshotCount, onSelect, sourceKey, thresholds = DEFAULT_THRESHOLDS }: TrendAlertsProps) {
+  const [mutes, setMutes] = useState<Mutes>(() => loadMutes(sourceKey));
+  const { t } = useI18n();
+  const [showMuted, setShowMuted] = useState(false);
+  const storable = canStoreMutes(sourceKey);
+
+  const status = new Map(trends.map(t => [t, muteStatus(t, mutes[alertId(t)])]));
+  const active = trends.filter(t => status.get(t) !== 'muted');
+  const muted = trends.filter(t => status.get(t) === 'muted');
+
+  // A mute whose alert came back is dropped, so the alert stays back even if the value
+  // later improves. Adjusting state while rendering re-renders at once, before the effect.
+  const expired = trends.filter(t => status.get(t) === 'expired').map(alertId);
+  if (expired.length > 0) {
+    const next = { ...mutes };
+    for (const id of expired) delete next[id];
+    setMutes(next);
+  }
+
+  useEffect(() => saveMutes(sourceKey, mutes), [mutes, sourceKey]);
+
+  const mute = (t: Trend, mode: MuteMode) => setMutes({ ...mutes, [alertId(t)]: { mode, value: alertValue(t) } });
+  const restore = (t: Trend) => {
+    const next = { ...mutes };
+    delete next[alertId(t)];
+    setMutes(next);
+  };
+
+  const flagged = active.length > 0;
   const hasComparison = snapshotCount >= 2;
   return (
     <section
-      aria-label="Trend alerts"
+      aria-label={t('alerts.title')}
       className={`glass-panel p-6 mb-8 font-mono ${flagged ? 'border border-[#ff0080] bg-[#ff0080]/5' : 'border border-[#00ff9d]/30'}`}
     >
       <div className={`flex items-center gap-2 mb-4 ${flagged ? 'text-[#ff0080]' : 'text-[#00ff9d]'}`}>
         {flagged ? <TrendingUp className="w-5 h-5" /> : <CheckCircle2 className="w-5 h-5" />}
-        <h2 className="text-sm font-bold tracking-widest uppercase">Trend alerts</h2>
+        <h2 className="text-sm font-bold tracking-widest uppercase">{t('alerts.title')}</h2>
       </div>
       {!hasComparison ? (
-        <p className="text-xs text-[#00ff9d]/80">Trend alerts need at least two snapshots to compare. This data source has one.</p>
+        <p className="text-xs text-[#00ff9d]/80">{t('alerts.needTwo')}</p>
       ) : flagged ? (
         <ul className="space-y-4">
-          {trends.map(t => (
-            <li key={`${t.name}-${t.kind}-${t.kind === 'creep' ? t.metric : ''}`} className="text-xs text-[#00ff9d]/80 leading-relaxed border-l-2 border-[#ff0080] pl-3">
+          {active.map(alert => (
+            <li key={alertId(alert)} className="text-xs text-[#00ff9d]/80 leading-relaxed border-l-2 border-[#ff0080] pl-3">
               <button
                 type="button"
-                onClick={() => onSelect(t.name)}
+                onClick={() => onSelect(alert.name)}
                 className="text-[#ff0080] font-bold hover:underline mb-1"
-                aria-label={`Show history of ${t.name}`}
+                aria-label={t('alerts.showHistory', { name: alert.name })}
               >
-                ▲ {t.name}
+                ▲ {alert.name}
               </button>
-              {t.kind === 'cap' ? <CapLine trend={t} /> : <CreepLine trend={t} />}
+              {alert.kind === 'cap' ? <CapLine trend={alert} /> : <CreepLine trend={alert} />}
+              <p className="text-[#00ff9d]/50 mt-1">
+                {t('alerts.mute')}{' '}
+                {MUTE_MODES.map(({ mode, textKey, labelKey }, i) => (
+                  <span key={mode}>
+                    {i > 0 && ' · '}
+                    <button type="button" onClick={() => mute(alert, mode)} className={LINK_BUTTON} aria-label={t('alerts.muteAlert', { subject: alertLabel(alert, t), when: t(labelKey) })}>
+                      {t(textKey)}
+                    </button>
+                  </span>
+                ))}
+              </p>
             </li>
           ))}
         </ul>
+      ) : muted.length > 0 ? (
+        <p className="text-xs text-[#00ff9d]/80">{t('alerts.everyMuted')}</p>
       ) : (
-        <p className="text-xs text-[#00ff9d]/80">No function is trending toward a cap or creeping up.</p>
+        <p className="text-xs text-[#00ff9d]/80">{t('alerts.none')}</p>
+      )}
+      {hasComparison && muted.length > 0 && (
+        <div className="mt-4 text-xs text-[#00ff9d]/80">
+          <p>
+            {muted.length === 1 ? t('alerts.mutedOne', { count: muted.length }) : t('alerts.mutedMany', { count: muted.length })}{' '}
+            <button type="button" onClick={() => setShowMuted(s => !s)} className={LINK_BUTTON} aria-expanded={showMuted}>
+              {showMuted ? t('alerts.hideMuted') : t('alerts.showMuted')}
+            </button>
+          </p>
+          {showMuted && (
+            <ul aria-label={t('alerts.mutedAria')} className="mt-2 space-y-1">
+              {muted.map(alert => (
+                <li key={alertId(alert)} className="text-[#00ff9d]/60">
+                  {t('alerts.mutedItem', {
+                    name: alert.name,
+                    what: alert.kind === 'cap' ? t('alerts.mutedShare') : t(`metric.${alert.metric}`),
+                    value: formatValue(alert),
+                  })}
+                  {mutes[alertId(alert)].mode === 'always' ? t('alerts.mutedForGood') : t('alerts.mutedUntil')}.{' '}
+                  <button type="button" onClick={() => restore(alert)} className={LINK_BUTTON} aria-label={t('alerts.restoreAlert', { subject: alertLabel(alert, t) })}>
+                    {t('alerts.restore')}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       )}
       <p className="text-[10px] text-[#00ff9d]/50 uppercase mt-4 leading-relaxed">
-        Rules: a line through the share of network cap over the last {CAP_WINDOW} measurements, alerting when it reaches {CAP_WARNING_PCT}% within {CAP_HORIZON_COMMITS} commits; creep is a metric that rose in each of the last {CREEP_RISES} measurements and by {CREEP_TOTAL_PCT}% or more in total.
+        Rules: a line through the share of network cap over the last {CAP_WINDOW} measurements, alerting when it reaches {thresholds.capWarningPct}% within {CAP_HORIZON_COMMITS} commits; creep is a metric that rose in each of the last {CREEP_RISES} measurements and by {thresholds.creepTotalPct}% or more in total.
         {hasComparison && !capRuleApplies && ` The cap rule needs ${CAP_WINDOW} measurements with a network-cap figure, which no function has here.`}
       </p>
+      {hasComparison && (
+        <p className="text-[10px] text-[#00ff9d]/50 uppercase mt-2 leading-relaxed">
+          {storable ? t('alerts.mutedStored') : t('alerts.mutedNotStored')}
+        </p>
+      )}
+      <a href={ALERT_GUIDE_URL} target="_blank" rel="noopener noreferrer" className="inline-block mt-2 text-xs text-[#00ff9d] underline hover:text-white">
+        {t('alerts.guide')}
+      </a>
     </section>
   );
 }

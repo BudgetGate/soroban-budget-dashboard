@@ -1,35 +1,47 @@
 import { useCallback, useEffect, useState } from 'react';
-import { fetchSnapshotHistory, githubFetchInfo, RateLimitError } from './api';
-import type { SnapshotHistory } from './api';
+import { fetchHistorySet, fetchSnapshotHistory, githubFetchInfo, isIndexSource, RateLimitError, resolveDataSource, subscribeHistoryProgress } from './api';
+import type { ContractLoad, FetchInfo, HistoryIndex, HistorySet, LoadProgress, SnapshotHistory } from './api';
 
-export interface FetchInfo {
-  fetchedAt: Date;
-  freshUntil: Date;
-}
-
-// At least one snapshot. fetchInfo is null unless the source is a github:// URL.
-export interface ReadyState {
-  status: 'ready';
-  history: SnapshotHistory;
-  fetchInfo: FetchInfo | null;
-}
+export type { FetchInfo } from './api';
 
 export type HistoryState =
-  // previous is the copy already shown, and is set only when the same source is loaded again:
-  // it is still true of that source, so it can stay on the page while a newer one comes. Another
-  // source, a first visit and a retry after an error have nothing that may stand in, so they
-  // have none and the page shows a placeholder instead.
-  | { status: 'loading'; previous?: ReadyState }
-  | ReadyState
+  | { status: 'loading' }
+  // At least one snapshot. fetchInfo is null unless the source is a github:// URL.
+  | { status: 'ready'; history: SnapshotHistory; fetchInfo: FetchInfo | null }
+  // An index loaded. Each contract has its own state, so a bad one does not hide the rest.
+  | { status: 'index'; index: HistoryIndex; contracts: ContractLoad[]; fetchInfo: FetchInfo | null }
   | { status: 'empty' }
   | { status: 'rate-limited'; error: RateLimitError }
   | { status: 'failed'; error: Error };
 
-const LOADING: HistoryState = { status: 'loading' };
+// What happened to a reload of the history on the page, which stays in `state` meanwhile.
+export type RefreshState =
+  | { status: 'refreshing' }
+  // loadedAt is when the history still on the page was loaded.
+  | { status: 'failed'; error: Error; failedAt: Date; loadedAt: Date };
 
-function loadedState(source: string, history: SnapshotHistory): HistoryState {
+type KeptState = Extract<HistoryState, { status: 'ready' | 'index' }>;
+
+const LOADING: HistoryState = { status: 'loading' };
+const REFRESHING: RefreshState = { status: 'refreshing' };
+
+function fetchInfoFor(source: string): FetchInfo | null {
+  return source.startsWith('github://') ? githubFetchInfo(source) : null;
+}
+
+function loadedState(source: string, result: HistorySet): HistoryState {
+  if (result.kind === 'index') {
+    return { status: 'index', index: result.index, contracts: result.contracts, fetchInfo: fetchInfoFor(source) };
+  }
+  const { history } = result;
   if (history.snapshots.length === 0) return { status: 'empty' };
-  return { status: 'ready', history, fetchInfo: source.startsWith('github://') ? githubFetchInfo(source) : null };
+  let resolved = source;
+  try {
+    resolved = resolveDataSource(source);
+  } catch {
+    // An invalid source fails inside fetchSnapshotHistory and never reaches this state.
+  }
+  return { status: 'ready', history, fetchInfo: resolved.startsWith('github://') ? githubFetchInfo(resolved) : null };
 }
 
 function failedState(error: unknown): HistoryState {
@@ -37,34 +49,102 @@ function failedState(error: unknown): HistoryState {
   return { status: 'failed', error: error instanceof Error ? error : new Error(String(error)) };
 }
 
-// Loads the history of a source: '' is the sample data, shown first. load() with the same source
-// reloads it.
-export function useHistory(): { source: string; state: HistoryState; load: (source: string) => void } {
-  // Every load is a new object, and a result counts only for the load it belongs to, so an old
-  // answer can never be shown for a newer request.
-  const [request, setRequest] = useState({ source: '' });
-  const [result, setResult] = useState<{ request: { source: string }; state: HistoryState } | null>(null);
+interface Loaded {
+  source: string;
+  state: KeptState;
+  loadedAt: Date;
+}
+
+// Every load is a new object, and a result counts only for the load it belongs to, so an old
+// answer can never be shown for a newer request. A null request loads nothing.
+function useHistoryRequest(initial: { source: string } | null) {
+  const [request, setRequest] = useState(initial);
+  const [result, setResult] = useState<{ request: object; state: HistoryState; at: Date } | null>(null);
+  // The last history that loaded, for as long as its source is the current one.
+  const [loaded, setLoaded] = useState<Loaded | null>(null);
+  // Download progress while the current request reads its body (#110).
+  const [progress, setProgress] = useState<LoadProgress | null>(null);
 
   useEffect(() => {
+    if (!request) return;
     let current = true;
     const finish = (state: HistoryState) => {
-      if (current) setResult({ request, state });
+      if (!current) return;
+      const at = new Date();
+      setProgress(null);
+      setResult({ request, state, at });
+      if (state.status === 'ready' || state.status === 'index') setLoaded({ source: request.source, state, loadedAt: at });
+      else if (state.status === 'empty') setLoaded(null);
     };
-    fetchSnapshotHistory(request.source).then(
-      history => finish(loadedState(request.source, history)),
+    let expected = request.source;
+    try {
+      expected = resolveDataSource(request.source);
+    } catch {
+      // An invalid source fails before any bytes are read.
+    }
+    const unsubscribe = subscribeHistoryProgress((source, received, total) => {
+      if (current && source === expected) setProgress({ received, total });
+    });
+    const loadPromise = isIndexSource(request.source)
+      ? fetchHistorySet(request.source)
+      : fetchSnapshotHistory(request.source).then(history => ({ kind: 'history' as const, history }));
+    loadPromise.then(
+      result => finish(loadedState(request.source, result)),
       (error: unknown) => finish(failedState(error)),
     );
-    return () => { current = false };
+    return () => { current = false; unsubscribe(); };
   }, [request]);
 
-  const load = useCallback((source: string) => setRequest({ source }), []);
+  const load = useCallback((source: string) => {
+    setLoaded(previous => (previous?.source === source ? previous : null));
+    setProgress(null);
+    setRequest({ source });
+  }, []);
+  const clear = useCallback(() => {
+    setLoaded(null);
+    setProgress(null);
+    setRequest(null);
+  }, []);
 
-  let state: HistoryState = LOADING;
-  if (result?.request === request) {
-    state = result.state;
-  } else if (result && result.state.status === 'ready' && result.request.source === request.source) {
-    state = { status: 'loading', previous: result.state };
+  const answer = request && result?.request === request ? result : null;
+  // The state of the current request alone.
+  const latest = request && (answer?.state ?? LOADING);
+  // The same, except that a reload of the same source keeps the history that loaded last, and
+  // `refresh` says how the reload is going.
+  let state = latest;
+  let refresh: RefreshState | null = null;
+  if (loaded && state?.status === 'loading') {
+    state = loaded.state;
+    refresh = REFRESHING;
+  } else if (loaded && answer && (answer.state.status === 'failed' || answer.state.status === 'rate-limited')) {
+    refresh = { status: 'failed', error: answer.state.error, failedAt: answer.at, loadedAt: loaded.loadedAt };
+    state = loaded.state;
   }
+  return { request, latest, state, refresh, load, clear, progress };
+}
 
-  return { source: request.source, state, load };
+// Loads the history of a source: '' is the sample data, shown first. load() with the same source
+// reloads it: the loaded history stays in `state` and `refresh` says how the reload is going.
+// Loading another source drops the old history at once.
+export function useHistory(): {
+  source: string;
+  state: HistoryState;
+  refresh: RefreshState | null;
+  progress: LoadProgress | null;
+  load: (source: string) => void;
+} {
+  const { request, state, refresh, load, progress } = useHistoryRequest({ source: '' });
+  return { source: request?.source ?? '', state: state ?? LOADING, refresh, load, progress };
+}
+
+// A second, independent history, empty until a source is loaded: its loading and errors never
+// touch the first. clear() empties it again.
+export function useSecondHistory(): {
+  source: string | null;
+  state: HistoryState | null;
+  load: (source: string) => void;
+  clear: () => void;
+} {
+  const { request, latest, load, clear } = useHistoryRequest(null);
+  return { source: request?.source ?? null, state: latest, load, clear };
 }
