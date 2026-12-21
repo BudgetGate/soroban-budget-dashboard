@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { clearGithubCache, fetchGithubTags, fetchHistorySet, fetchSnapshotHistory, githubFetchInfo, githubRepoFromUrl, isIndexSource, MAX_HISTORY_BYTES, maxAgeSeconds, parseDataSource, parseHistory, parseHistoryIndex, rateLimitFrom, RateLimitError, resolveDataSource, resolveIndexEntryPath, subscribeHistoryProgress } from './api';
+import { clearGithubCache, fetchGithubTags, fetchHistorySet, fetchSnapshotHistory, githubFetchInfo, githubRepoFromUrl, isIndexSource, MAX_HISTORY_BYTES, maxAgeSeconds, parseDataSource, parseHistory, parseHistoryIndex, parseLocalSnapshot, rateLimitFrom, RateLimitError, resolveDataSource, resolveIndexEntryPath, subscribeHistoryProgress } from './api';
 import { historyOrderInfo } from './snapshotOrder';
 
 // Stands in for the network on github:// reads; a response body can be read only once, so each
@@ -522,6 +522,58 @@ describe('maxAgeSeconds', () => {
     { header: undefined, want: 0 },
   ])('$header → $want', ({ header, want }) => {
     expect(maxAgeSeconds(header)).toBe(want);
+  });
+});
+
+describe('parseLocalSnapshot', () => {
+  const local = snapshot('2.0', {
+    generated_at: '2026-12-01T10:00:00Z',
+    commit_sha: 'local001',
+    functions: [validFn({ memory_bytes: null, read_entries: null, write_entries: undefined })],
+  });
+
+  it('reads a single --output-json snapshot without fetching anything', () => {
+    const fetchSpy = vi.fn();
+    vi.stubGlobal('fetch', fetchSpy);
+    try {
+      expect(parseLocalSnapshot(JSON.stringify(local), 'testnet')).toEqual(local);
+      expect(fetchSpy).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('keeps unknown values unknown instead of turning them into 0', () => {
+    const parsed = parseLocalSnapshot(JSON.stringify(local), 'testnet');
+    const fn = parsed.functions[0];
+    expect(fn.memory_bytes).toBeNull();
+    expect(fn.read_entries).toBeNull();
+    expect(fn.write_entries).toBeUndefined();
+    expect(fn.cpu_instructions).toBe(1000);
+  });
+
+  it('does not check the network when no history network is given', () => {
+    expect(parseLocalSnapshot(JSON.stringify(local))).toEqual(local);
+  });
+
+  it.each([
+    { name: 'text that is not JSON', text: '<html></html>', error: /Local snapshot: the file is not JSON\./ },
+    { name: 'a history wrapper', text: JSON.stringify({ snapshots: [local] }), error: /expected one snapshot object written by --output-json/ },
+    { name: 'a list of snapshots', text: JSON.stringify([local]), error: /expected one snapshot object written by --output-json/ },
+    { name: 'an object with no functions', text: JSON.stringify({ schema_version: '2.0' }), error: /expected one snapshot object written by --output-json/ },
+    { name: 'an unsupported version', text: JSON.stringify(snapshot('3.0')), error: /Local snapshot: .*schema_version "3\.0".*Supported versions: 1\.0, 2\.0\./ },
+    { name: 'a snapshot with an invalid function', text: JSON.stringify(snapshot('2.0', { functions: [validFn({ cpu_instructions: -1 })] })), error: /Local snapshot: .*invalid "cpu_instructions"/ },
+  ])('rejects $name', ({ text, error }) => {
+    expect(() => parseLocalSnapshot(text, 'testnet')).toThrow(error);
+  });
+
+  it.each([
+    { name: 'a different named network', localNetwork: 'mainnet', historyNetwork: 'testnet', error: /measured on mainnet, but the loaded history is on testnet/ },
+    { name: 'an unnamed local network', localNetwork: '', historyNetwork: 'testnet', error: /measured on an unnamed network, but the loaded history is on testnet/ },
+    { name: 'an unnamed history network', localNetwork: 'testnet', historyNetwork: '', error: /measured on testnet, but the loaded history is on an unnamed network/ },
+  ])('rejects $name', ({ localNetwork, historyNetwork, error }) => {
+    const text = JSON.stringify(snapshot('2.0', { network: localNetwork }));
+    expect(() => parseLocalSnapshot(text, historyNetwork)).toThrow(error);
   });
 });
 

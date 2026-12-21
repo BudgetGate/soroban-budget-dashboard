@@ -377,6 +377,35 @@ export function parseHistory(data: unknown): SnapshotHistory {
   throw new Error('The data source is not a snapshot history: expected an object with a "snapshots" array, a single snapshot, or a list of snapshots.');
 }
 
+// Reads a snapshot file written by core's --output-json. This is local only: the file's text has
+// already been read in the browser, and nothing here fetches or sends it anywhere. A local snapshot
+// is one snapshot object, not a history wrapper or a list. Values the file does not report stay
+// null; none is replaced with 0.
+export function parseLocalSnapshot(text: string, historyNetwork?: string): Snapshot {
+  let data: unknown;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    throw new Error('Local snapshot: the file is not JSON.');
+  }
+  if (!isRecord(data) || Array.isArray(data) || 'snapshots' in data || !('schema_version' in data) || !('functions' in data)) {
+    throw new Error('Local snapshot: expected one snapshot object written by --output-json, with "schema_version" and "functions".');
+  }
+  let snapshot: Snapshot;
+  try {
+    snapshot = parseHistory(data).snapshots[0];
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : String(error);
+    throw new Error(`Local snapshot: ${message}`);
+  }
+  if (historyNetwork !== undefined && snapshot.network !== historyNetwork) {
+    const local = snapshot.network || 'an unnamed network';
+    const history = historyNetwork || 'an unnamed network';
+    throw new Error(`Local snapshot was measured on ${local}, but the loaded history is on ${history}. Costs on different networks are not comparable.`);
+  }
+  return snapshot;
+}
+
 // The reason in a GitHub error response, with its documentation link when there is one.
 function githubErrorMessage(body: string): string {
   try {
