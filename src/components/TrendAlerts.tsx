@@ -1,6 +1,7 @@
 import { memo, useContext, useEffect, useState } from 'react';
 import { TrendingUp, CheckCircle2 } from 'lucide-react';
 import { CAP_HORIZON_COMMITS, CAP_WARNING_PCT, CAP_WINDOW, CREEP_RISES, CREEP_TOTAL_PCT } from '../trends';
+import { METRIC_LABELS } from '../metrics';
 import type { CapTrend, CreepTrend, Trend } from '../trends';
 import { alertId, alertValue, canStoreMutes, loadMutes, muteStatus, saveMutes } from '../mutedAlerts';
 import type { MuteMode, Mutes } from '../mutedAlerts';
@@ -19,6 +20,7 @@ const oneDecimal = (n: number) => formatDecimal(n);
 const integer = new Intl.NumberFormat('en-US');
 
 function CapLine({ trend }: { trend: CapTrend }) {
+  const { t } = useI18n();
   const limitPct = trend.limitPct ?? CAP_WARNING_PCT;
   const latest = trend.recent[trend.recent.length - 1];
   return (
@@ -91,6 +93,7 @@ interface TrendAlertsProps {
 // single-commit regression card cannot see.
 function TrendAlerts({ trends, capRuleApplies, snapshotCount, onSelect, sourceKey, thresholds = DEFAULT_THRESHOLDS }: TrendAlertsProps) {
   const [mutes, setMutes] = useState<Mutes>(() => loadMutes(sourceKey));
+  const { t } = useI18n();
   const [showMuted, setShowMuted] = useState(false);
   const storable = canStoreMutes(sourceKey);
 

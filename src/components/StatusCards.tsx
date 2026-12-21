@@ -4,6 +4,7 @@ import { Time } from './Time';
 import { METRIC_LABELS, REGRESSION_LIMIT_PCT } from '../metrics';
 import type { RegressionOffender, RegressionSummary } from '../metrics';
 import { copiedNumber, formatChange, METRIC_UNITS } from '../numbers';
+import { useI18n } from '../i18n';
 
 // More offenders than this are summarized as a count instead of listed.
 const MAX_OFFENDERS = 3;
@@ -35,6 +36,7 @@ interface StatusCardsProps {
 }
 
 function StatusCards({ latestSnapshot, regression, offenders, onSelect, functionCount, regressionDetail, regressionLimitPct = REGRESSION_LIMIT_PCT }: StatusCardsProps) {
+  const { t } = useI18n();
   // With a single snapshot there is nothing to compare, so no regression state either.
   const hasComparison = regression.comparable;
   const regressionStatus = !hasComparison ? t('status.notEnough') : regression.hasRegression ? t('status.regressionDetected') : t('status.clear');

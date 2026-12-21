@@ -22,6 +22,12 @@ import type { ChangeMode } from '../changeFormat';
 import HelpTip from './HelpTip';
 import { helpFor } from '../metricHelp';
 import type { MetricHelp } from '../metricHelp';
+import { useI18n } from '../i18n';
+import type { Translate } from '../i18n';
+
+const NOT_IN_LATEST = 'not in latest snapshot';
+const NOT_IN_SNAPSHOT = 'Not in this snapshot';
+const REPEATED_NOTE = 'Name repeated in this snapshot, not measured';
 
 const COLUMNS = METRIC_COLUMNS;
 
@@ -132,7 +138,7 @@ function largestChangeText(group: FunctionGroup, t: Translate): string {
   return t('tables.largestChange', {
     function: group.largestChange.functionName,
     metric: t(`metric.${group.largestChange.metric}`),
-    change: formatChange(group.largestChange.changePct),
+    change: formatChange(group.largestChange.changePct) ?? '',
   });
 }
 
@@ -190,6 +196,7 @@ function stabilityText(stability: FunctionStability): string {
 }
 
 function MetricValue({ row, metric, format, mode }: { row: FunctionRow; metric: MetricKey; format: (value: number) => ShownNumber; mode: ChangeMode }) {
+  const { t } = useI18n();
   const value = row.values[metric];
   const measured = { delta: row.change[metric], pct: row.changePct[metric], base: row.base[metric] };
   const change = formatMetricChange(metric, measured, mode);
@@ -265,6 +272,7 @@ interface SummaryCardProps {
 }
 
 function SummaryCard({ summary: { name, latest, inLatestSnapshot, recent, stability }, onSelect, trendMetric, trendLabel, showMemory, formats, memoryFormat, mode, repo }: SummaryCardProps) {
+  const { t } = useI18n();
   return (
     <li className="border border-[#00ff9d]/20 bg-black/30">
       <article className="p-4">
@@ -305,7 +313,7 @@ function SummaryCard({ summary: { name, latest, inLatestSnapshot, recent, stabil
                 </CardField>
               )}
               <CardField label="Of network cap" help={helpFor('Of network cap')}>
-                <span className="tabular-nums text-[#00ff9d]/70">{formatCap(latest.pctOfNetworkCap)}</span>
+                <span className="tabular-nums text-[#00ff9d]/70">{formatCap(latest.pctOfNetworkCap, t)}</span>
               </CardField>
             </>
           ) : (
@@ -443,6 +451,7 @@ interface FunctionsTableProps {
 // Grouping by contract is off by default and only inferred from function names, so it is
 // presented as a display choice rather than a property of the snapshot.
 function FunctionsTableView({ summaries, onSelect, sourceKey, repo, context, showMemory = false, mode }: FunctionsTableProps) {
+  const { t } = useI18n();
   const [choice, setChoice] = useState(() => ({ sourceKey, separator: readStoredGrouping(sourceKey) }));
   const [trendMetric, setTrendMetric] = useState<MetricKey | null>('cpu_instructions');
   const separator = choice.sourceKey === sourceKey ? choice.separator : readStoredGrouping(sourceKey);
@@ -511,7 +520,7 @@ function FunctionsTableView({ summaries, onSelect, sourceKey, repo, context, sho
           >
             {GROUPING_OPTIONS.map(option => (
               <option key={option.value || 'off'} value={option.value} className="bg-[#030303]">
-                {t(option.key)}
+                {option.label}
               </option>
             ))}
           </select>
@@ -570,6 +579,7 @@ interface HistoryRowProps {
 
 // The card version of HistoryRow, with every value labelled.
 const HistoryCard = memo(function HistoryCard({ row, index, highlighted, pinned, formats, memoryFormat, repo, onOpen, note, mode }: HistoryRowProps) {
+  const { t } = useI18n();
   return (
     <li
       aria-current={pinned ? 'true' : undefined}
@@ -609,7 +619,7 @@ const HistoryCard = memo(function HistoryCard({ row, index, highlighted, pinned,
                 </CardField>
               )}
               <CardField label="Of network cap" help={helpFor('Of network cap')}>
-                <span className="tabular-nums text-[#00ff9d]/70">{formatCap(row.pctOfNetworkCap)}</span>
+                <span className="tabular-nums text-[#00ff9d]/70">{formatCap(row.pctOfNetworkCap, t)}</span>
               </CardField>
             </>
           ) : (
@@ -628,6 +638,7 @@ const HistoryCard = memo(function HistoryCard({ row, index, highlighted, pinned,
 
 // Memoized, so moving the highlight re-renders only the row it leaves and the row it reaches.
 const HistoryRow = memo(function HistoryRow({ row, index, highlighted, pinned, formats, memoryFormat, repo, onOpen, note, mode }: HistoryRowProps) {
+  const { t } = useI18n();
   return (
     <tr
       aria-current={pinned ? 'true' : undefined}
@@ -683,6 +694,7 @@ interface FunctionHistoryTableProps {
 
 // Every snapshot's measurement of one function, newest first, so a jump can be traced to its commit.
 function FunctionHistoryTableView({ name, rows, onBack, context, repo, highlightedIndex, pinnedIndex, onOpen, showMemory = false, commitNotes, mode }: FunctionHistoryTableProps) {
+  const { t } = useI18n();
   const newestFirst = [...rows].reverse();
   const formats = useColumnFormats(rows);
   const memoryFormat = useMemoryFormat(rows);

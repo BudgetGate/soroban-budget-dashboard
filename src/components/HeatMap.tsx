@@ -81,6 +81,7 @@ const cellBox = 'w-5 h-5 min-w-5 p-0 text-center align-middle text-[9px] leading
 
 // One row of cells. Memoised, so moving focus re-renders only the rows it leaves and enters.
 const HeatRowView = memo(function HeatRowView({ row, r, commits, activeCol, limitPct }: { row: HeatRow; r: number; commits: string[]; activeCol: number; limitPct: number }) {
+  const { t, language } = useI18n();
   return (
     <tr>
       <th scope="row" className="sticky left-0 z-10 bg-[#030303] px-2 text-left text-xs font-normal text-[#00ff9d] whitespace-nowrap">
@@ -134,6 +135,7 @@ interface HeatMapProps {
 }
 
 export default function HeatMap({ snapshots, names, startIndex, endIndex, onSelect, regressionLimitPct = LARGE }: HeatMapProps) {
+  const { t, language } = useI18n();
   const [metric, setMetric] = useState<MetricKey>('cpu_instructions');
   const [active, setActive] = useState({ row: 0, col: Number.MAX_SAFE_INTEGER });
   const readout = useRef<ReadoutHandle>(null);
@@ -220,9 +222,9 @@ export default function HeatMap({ snapshots, names, startIndex, endIndex, onSele
         {legendFor(regressionLimitPct).map(({ cell, text }) => {
           const look = cellLook(cell, regressionLimitPct);
           return (
-            <li key={key} className="flex items-center gap-1">
+            <li key={text} className="flex items-center gap-1">
               <span className={`inline-block ${cellBox} ${look.className}`} aria-hidden="true">{look.glyph}</span>
-              {t(key)}
+              {text}
             </li>
           );
         })}

@@ -138,6 +138,7 @@ interface HistoryViewProps {
 
 // The loaded history, which has at least one snapshot.
 function HistoryView({ history, fetchInfo, selection: requestedSelection, onSelectionChange, range, onRangeChange, relative, onRelativeChange, markers, onMarkersChange, timeAxis, onTimeAxisChange, axisModes, onAxisModesChange, sourceKey, selectedNetwork, onSelectNetwork, source, thresholds }: HistoryViewProps) {
+  const { t, language } = useI18n();
   // Only known networks are offered, by core's rule (#114): a snapshot whose network is unknown
   // does not split the history, and with two or more networks it is hidden, since it cannot be placed.
   // With more than one network, only the chosen network's snapshots are shown and compared (#116).
@@ -944,6 +945,7 @@ function HistoryView({ history, fetchInfo, selection: requestedSelection, onSele
 }
 
 function Dashboard() {
+  const { t, language } = useI18n();
   const { source, state, refresh, load, progress } = useHistory();
   // The address that is really loaded, e.g. github://owner/repo/budgetgate-history/history.json
   // when the reader typed owner/repo (#99). An invalid source stays as typed until the error shows.
