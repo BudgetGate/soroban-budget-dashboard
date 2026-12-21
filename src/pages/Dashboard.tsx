@@ -2,7 +2,7 @@ import { useState, useMemo, useCallback, useContext, useRef } from 'react';
 import { ChevronDown, Zap, Clock, FlaskConical, ScanSearch } from 'lucide-react';
 import type { GithubTag, SnapshotHistory } from '../api';
 import { fetchGithubTags, githubRepoFromUrl, resolveDataSource } from '../api';
-import { comparisonRows, functionHistory, functionKey, functionSummaries, detectRegressions, regressionOffenders, hasUsableMemory, largestRegression, METRIC_LABELS, MAX_COMPARED, MEMORY_KEY, memoryRows, METRIC_KEYS, metricValue, snapshotDetail, snapshotNetwork, summarizeNetworks, toChartPoints, toRelativePoints, withRegressionMarks } from '../metrics';
+import { comparisonRows, functionHistory, functionKey, functionSummaries, detectRegressions, regressionOffenders, seriesChanges, hasUsableMemory, largestRegression, METRIC_LABELS, MAX_COMPARED, MEMORY_KEY, memoryRows, METRIC_KEYS, metricValue, snapshotDetail, toChartPoints, toRelativePoints, withRegressionMarks } from '../metrics';
 import type { ChartPoint, MetricKey, SeriesRow } from '../metrics';
 import { buildChartCsv, chartCsvFilename, CSV_METRIC_COLUMNS, CSV_METRIC_UNITS, triggerDownload } from '../export';
 import type { CsvColumn } from '../export';
@@ -69,6 +69,8 @@ import type { ExportContext } from '../tableExport';
 import AxisModeSwitch from '../components/AxisModeSwitch';
 import { DEFAULT_AXIS_MODE, loadAxisModes, saveAxisModes } from '../axis';
 import type { AxisMode, AxisModes } from '../axis';
+import { networkView } from '../networks';
+import type { TooltipChanges } from '../tooltipChange';
 
 // Defined once so the charts' props stay identical between renders (see MetricChart).
 const CPU_SERIES: MetricSeries[] = [{ key: 'cpu_instructions', name: 'CPU instructions', color: '#00ff9d' }];
@@ -144,22 +146,12 @@ interface HistoryViewProps {
 
 // The loaded history, which has at least one snapshot.
 function HistoryView({ history, fetchInfo, selection: requestedSelection, onSelectionChange, range, onRangeChange, relative, onRelativeChange, markers, onMarkersChange, timeAxis, onTimeAxisChange, axisModes, onAxisModesChange, sourceKey, selectedNetwork, onSelectNetwork, source, thresholds }: HistoryViewProps) {
-  // Only recorded networks are offered: a snapshot without one (written before core recorded it)
+  // Only known networks are offered, by core's rule (#114): a snapshot whose network is unknown
   // does not split the history, and with two or more networks it is hidden, since it cannot be placed.
-  const recorded = useMemo(() => history.snapshots.filter(s => s.network), [history.snapshots]);
-  const networkGroups = useMemo(() => summarizeNetworks(recorded), [recorded]);
-  const defaultNetwork = snapshotNetwork(recorded[recorded.length - 1] ?? history.snapshots[history.snapshots.length - 1]);
-  const activeNetwork = selectedNetwork !== null && networkGroups.some(g => g.network === selectedNetwork)
-    ? selectedNetwork
-    : defaultNetwork;
   // With more than one network, only the chosen network's snapshots are shown and compared (#116).
-  const snapshots = useMemo(
-    () => (networkGroups.length > 1
-      ? history.snapshots.filter(s => s.network === activeNetwork)
-      : history.snapshots),
-    [history.snapshots, networkGroups.length, activeNetwork]
-  );
-  const omittedCount = history.snapshots.length - snapshots.length;
+  const view = useMemo(() => networkView(history.snapshots, selectedNetwork), [history.snapshots, selectedNetwork]);
+  const { snapshots, groups: networkGroups, omitted: omittedCount } = view;
+  const activeNetwork = view.active ?? '';
   // An <option> holds text only, so the network list formats its times here, as <Time> would.
   const timeSettings = useContext(TimeSettingsContext);
   const now = Date.now();
@@ -210,6 +202,27 @@ function HistoryView({ history, fetchInfo, selection: requestedSelection, onSele
     () => (selectedFunction !== null ? toChartPoints(chartSnapshots, selectedFunction, selectedFunction === 'all' ? excluded : undefined) : []),
     [chartSnapshots, selectedFunction, excluded]
   );
+  // The tooltip's changes for each chart row (#125), taken over the whole history as the tables do,
+  // so the first point of a section still has its previous measurement.
+  const snapshotIndex = useMemo(() => new Map(snapshots.map((snapshot, i) => [snapshot, i])), [snapshots]);
+  const tooltipChanges = useMemo((): (TooltipChanges | undefined)[] | undefined => {
+    if (selectedFunction === null) return undefined;
+    const all = seriesChanges(snapshots, selectedFunction, selectedFunction === 'all' ? excluded : undefined);
+    return chartSnapshots.map(snapshot => {
+      const point = all[snapshotIndex.get(snapshot) ?? -1];
+      return point && { commit: point.commit, generatedAt: point.generatedAt, series: point.metrics };
+    });
+  }, [snapshots, snapshotIndex, chartSnapshots, selectedFunction, excluded]);
+  // The same for compared functions: one entry per metric, keyed by each function's series key.
+  const comparedChanges = useMemo(() => {
+    if (selectedFunction !== null) return undefined;
+    const byName = selection.map(name => ({ key: functionKey(name), changes: seriesChanges(snapshots, name) }));
+    return Object.fromEntries(METRIC_KEYS.map(metric => [metric, chartSnapshots.map((snapshot): TooltipChanges | undefined => {
+      const i = snapshotIndex.get(snapshot);
+      if (i === undefined) return undefined;
+      return { commit: snapshot.commit_sha, generatedAt: snapshot.generated_at, series: Object.fromEntries(byName.map(f => [f.key, f.changes[i].metrics[metric]])) };
+    })])) as Record<MetricKey, (TooltipChanges | undefined)[]>;
+  }, [snapshots, snapshotIndex, chartSnapshots, selectedFunction, selection]);
   const toggleIncluded = (name: string) =>
     setLeftOut(current => (current.includes(name) ? current.filter(n => n !== name) : [...current, name]));
   const comparison = useMemo(() => {
@@ -763,7 +776,7 @@ function HistoryView({ history, fetchInfo, selection: requestedSelection, onSele
         {selectedFunction === null ? (
           comparison.map(c => (
             <ErrorBoundary key={c.key} level="section" sectionName={`${c.title} chart`} resetKey={history}>
-              <MetricChart title={c.title} unit={c.unit} data={c.data} series={c.series} bases={c.bases} fitAxis={zoomed} pinnedIndex={chartPinned} onHover={hoverChart} onPin={pinChart} chartId={c.key} mode={axisModes[c.key]} onModeChange={changeAxisMode} markers={markers} regressionLimitPct={thresholds.regressionLimitPct} times={chartTimes} commitNotes={notes} releases={releaseLines} />
+              <MetricChart title={c.title} unit={c.unit} data={c.data} series={c.series} bases={c.bases} fitAxis={zoomed} pinnedIndex={chartPinned} onHover={hoverChart} onPin={pinChart} chartId={c.key} mode={axisModes[c.key]} onModeChange={changeAxisMode} markers={markers} regressionLimitPct={thresholds.regressionLimitPct} times={chartTimes} commitNotes={notes} releases={releaseLines} changes={comparedChanges?.[c.key]} />
             </ErrorBoundary>
           ))
         ) : stacked ? (
@@ -787,6 +800,7 @@ function HistoryView({ history, fetchInfo, selection: requestedSelection, onSele
               markers={markers}
               sum={selectedFunction === 'all'}
               releases={releaseLines}
+              changes={tooltipChanges}
               pinnedIndex={chartPinned}
               onHover={hoverChart}
               onPin={pinChart}
@@ -809,6 +823,7 @@ function HistoryView({ history, fetchInfo, selection: requestedSelection, onSele
               markers={markers}
               sum={selectedFunction === 'all'}
               releases={releaseLines}
+              changes={tooltipChanges}
               pinnedIndex={chartPinned}
               onHover={hoverChart}
               onPin={pinChart}
@@ -831,6 +846,7 @@ function HistoryView({ history, fetchInfo, selection: requestedSelection, onSele
               markers={markers}
               sum={selectedFunction === 'all'}
               releases={releaseLines}
+              changes={tooltipChanges}
               pinnedIndex={chartPinned}
               onHover={hoverChart}
               onPin={pinChart}
@@ -1041,14 +1057,8 @@ function Dashboard() {
   const pageState = useMemo((): PageState => {
     switch (state.status) {
       case 'ready': {
-        // The snapshots the card reads: with two or more recorded networks, only the chosen one's (#212).
-        const all = state.history.snapshots;
-        const recorded = all.filter(sn => sn.network);
-        const groups = summarizeNetworks(recorded);
-        const active = selectedNetwork !== null && groups.some(g => g.network === selectedNetwork)
-          ? selectedNetwork
-          : snapshotNetwork(recorded[recorded.length - 1] ?? all[all.length - 1]);
-        const snapshots = groups.length > 1 ? all.filter(sn => sn.network === active) : all;
+        // The snapshots the card reads: with two or more known networks, only the chosen one's (#212).
+        const { snapshots } = networkView(state.history.snapshots, selectedNetwork);
         if (snapshots.length < 2) return 'one-snapshot';
         return detectRegressions(snapshots, thresholds.regressionLimitPct).hasRegression ? 'regression' : 'clear';
       }

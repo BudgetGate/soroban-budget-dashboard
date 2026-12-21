@@ -6,6 +6,8 @@ import HelpTip from './HelpTip';
 import { helpFor } from '../metricHelp';
 import { downloadChartPng, findChartSvg } from '../exportPng';
 import type { RelativeBase, SeriesRow } from '../metrics';
+import { changeText, timeText } from '../tooltipChange';
+import type { TooltipChanges } from '../tooltipChange';
 import { formatFull, formatTick, timeTicks, zoneLabel } from '../timeAxis';
 import { exactNumber, formatChange, shortNumber } from '../numbers';
 import type { NumberSettings, Unit } from '../numbers';
@@ -50,6 +52,9 @@ interface MetricChartProps {
   releases?: ReleaseMarker[];
   // The rows are the sum over all functions, so a marker refers to the sum, not to one function.
   sum?: boolean;
+  // For each row of data: its full commit, its time and each series' change since the previous
+  // measurement, keyed by series key (#125). Without it the tooltip shows the values only.
+  changes?: (TooltipChanges | undefined)[];
   // The commit chosen for comparison, as an index into data; marked until it is released.
   pinnedIndex: number | null;
   // The commit under the pointer, or null when the pointer leaves. Must be a stable function,
@@ -132,7 +137,7 @@ function describe(data: SeriesRow[], s: MetricSeries, unit: Unit, settings: Numb
   return `${s.name}: ${exactNumber(first[s.key] as number, unit, settings.locale)} at ${first.commit}, ${exactNumber(last[s.key] as number, unit, settings.locale)} at ${last.commit}.`;
 }
 
-function MetricChart({ title, unit, data, series, bases, fitAxis, pinnedIndex, onHover, onPin, mode, chartId, onModeChange, markers = false, sum = false, times, commitNotes, regressionLimitPct = REGRESSION_LIMIT_PCT, releases }: MetricChartProps) {
+function MetricChart({ title, unit, data, series, bases, fitAxis, pinnedIndex, onHover, onPin, mode, chartId, onModeChange, markers = false, sum = false, times, commitNotes, regressionLimitPct = REGRESSION_LIMIT_PCT, releases, changes }: MetricChartProps) {
   const settings = useContext(NumberSettingsContext);
   // The chart's units are the metrics' own: instructions, bytes or entries.
   const numberUnit = unit as Unit;
@@ -150,6 +155,12 @@ function MetricChart({ title, unit, data, series, bases, fitAxis, pinnedIndex, o
   const timed = times !== undefined && times.length > 0;
   // Time mode: each row carries its time, and the axis gets ticks on whole hours, days or months.
   const rows = useMemo(() => (timed ? data.map((row, i) => ({ ...row, time: times[i] })) : data), [timed, data, times]);
+  // The tooltip finds a row's changes by the row itself, so hovering does no work beyond a lookup.
+  const rowIndex = useMemo(() => new Map<unknown, number>(rows.map((row, i) => [row, i])), [rows]);
+  const changesOf = (row: unknown) => {
+    const i = rowIndex.get(row);
+    return i === undefined ? undefined : changes?.[i];
+  };
   const first = timed ? times[0] : 0;
   const last = timed ? times[times.length - 1] : 0;
   const ticks = useMemo(() => (timed ? timeTicks(first, last) : undefined), [timed, first, last]);
@@ -320,7 +331,11 @@ function MetricChart({ title, unit, data, series, bases, fitAxis, pinnedIndex, o
                     border: '1px solid #00ff9d',
                     borderRadius: '0px',
                     padding: '12px',
-                    fontFamily: 'monospace'
+                    fontFamily: 'monospace',
+                    // Fits a 320 px screen: long change lines wrap instead of widening the box.
+                    maxWidth: 'min(22rem, calc(100vw - 4rem))',
+                    whiteSpace: 'normal',
+                    overflowWrap: 'anywhere',
                   }}
                   itemStyle={{ color: '#ffffff', padding: '4px 0', fontSize: '12px' }}
                   labelStyle={{ color: '#00ff9d', marginBottom: '8px', fontWeight: 'bold', fontSize: '12px' }}
@@ -328,13 +343,20 @@ function MetricChart({ title, unit, data, series, bases, fitAxis, pinnedIndex, o
                     const n = Number(value);
                     const text = !relative ? exactNumber(n, numberUnit, settings.locale) : n === 0 ? '0% (no change)' : percent(n);
                     const rise = markers ? riseOf(item.payload as SeriesRow | undefined, String(item.dataKey)) : null;
-                    if (rise === null) return text;
-                    return `${text} ◆ ${percent(rise)} since the previous measurement${sum ? ' (sum of all functions)' : ''}`;
+                    const change = changesOf(item.payload)?.series[String(item.dataKey)];
+                    const changed = change ? changeText(change, sum) : '';
+                    const shown = changed ? `${text} · ${changed}` : text;
+                    if (rise === null) return shown;
+                    return `${shown} ◆ ${percent(rise)} since the previous measurement${sum ? ' (sum of all functions)' : ''}`;
                   }}
                   labelFormatter={(label, payload) => {
                     const commit = timed ? payload?.[0]?.payload?.commit : String(label);
                     const note = typeof commit === 'string' ? commitNotes?.[commit] : undefined;
-                    const text = timed ? `${formatFull(Number(label))}${commit ? ` · ${commit}` : ''}` : String(label);
+                    const point = changesOf(payload?.[0]?.payload);
+                    // With changes: the full commit and the snapshot's time, not only seven characters.
+                    const text = point
+                      ? `${point.commit || 'commit not recorded'} · ${timed ? formatFull(Number(label)) : timeText(point.generatedAt)}`
+                      : timed ? `${formatFull(Number(label))}${commit ? ` · ${commit}` : ''}` : String(label);
                     return note !== undefined ? `${text}: ${note}` : text;
                   }}
                   cursor={{ stroke: 'rgba(0,255,157,0.5)', strokeWidth: 1, strokeDasharray: '4 4' }}
