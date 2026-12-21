@@ -7,6 +7,8 @@ interface ChartFullscreenProps {
   title: string;
   // The heading, usually the title with its unit, shown above the chart and on the full screen.
   heading: ReactNode;
+  // Extra controls shown in the title line, next to the full-screen button.
+  actions?: ReactNode;
   // False when there is nothing to draw, such as a metric not reported; the button is left out.
   available?: boolean;
   // Draws the chart; large is true on the full screen, for a taller chart and larger labels.
@@ -19,7 +21,7 @@ interface ChartFullscreenProps {
  * where the Fullscreen API exists. Escape or the Close button closes it, and focus goes back to
  * where it was.
  */
-export default function ChartFullscreen({ title, heading, available = true, children }: ChartFullscreenProps) {
+export default function ChartFullscreen({ title, heading, actions, available = true, children }: ChartFullscreenProps) {
   const [open, setOpen] = useState(false);
   const dialogRef = useRef<HTMLDialogElement>(null);
 
@@ -61,16 +63,19 @@ export default function ChartFullscreen({ title, heading, available = true, chil
     <>
       <div className="flex items-start justify-between gap-4 mb-4">
         <h3 className="text-sm font-bold text-[#00ff9d] uppercase tracking-widest">{heading}</h3>
-        {available && (
-          <button
-            type="button"
-            onClick={() => setOpen(true)}
-            aria-label={`Show the ${title} chart on the full screen`}
-            className="glass-button px-2 py-1 text-[10px] uppercase tracking-widest flex items-center gap-1 shrink-0"
-          >
-            <Maximize2 className="w-3 h-3" aria-hidden /> Full screen
-          </button>
-        )}
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {actions}
+          {available && (
+            <button
+              type="button"
+              onClick={() => setOpen(true)}
+              aria-label={`Show the ${title} chart on the full screen`}
+              className="glass-button px-2 py-1 text-[10px] uppercase tracking-widest flex items-center gap-1 shrink-0"
+            >
+              <Maximize2 className="w-3 h-3" aria-hidden /> Full screen
+            </button>
+          )}
+        </div>
       </div>
       {children(false)}
       {open && (

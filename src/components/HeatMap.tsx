@@ -15,7 +15,7 @@ const METRICS: { key: MetricKey; label: string }[] = [
   { key: 'write_entries', label: 'Read-write entries' },
 ];
 
-// A change of more than 10% is what the regression card flags, so it gets a ring as well as colour.
+// A change above the regression limit gets a ring as well as colour. Default 10% (#117).
 const LARGE = 10;
 
 function changeText(pct: number, t: Translate): string {
@@ -40,19 +40,19 @@ function cellText(cell: HeatCell, t: Translate, locale: string): string {
 }
 
 // Colour shows direction and size; the glyph, pattern and ring carry the same without colour.
-function cellLook(cell: HeatCell): { className: string; glyph: string } {
+function cellLook(cell: HeatCell, limitPct = LARGE): { className: string; glyph: string } {
   if (cell.kind === 'absent') return { className: '', glyph: '·' };
   if (cell.kind === 'unknown') return { className: 'bg-[repeating-linear-gradient(45deg,rgba(0,255,157,0.35)_0_2px,transparent_2px_5px)] text-[#00ff9d]/80', glyph: '?' };
   if (cell.kind === 'first') return { className: 'bg-[#00ff9d]/10 text-[#00ff9d]/70', glyph: '○' };
   const pct = cell.changePct ?? 0;
   if (pct === 0) return { className: 'bg-[#00ff9d]/10', glyph: '' };
   const size = Math.abs(pct);
-  const strength = size > LARGE ? 'font-bold ring-1 ring-inset ring-white' : '';
+  const strength = size > limitPct ? 'font-bold ring-1 ring-inset ring-white' : '';
   if (pct > 0) {
-    const shade = size > LARGE ? 'bg-[#ff0080]' : size > 1 ? 'bg-[#ff0080]/60' : 'bg-[#ff0080]/30';
+    const shade = size > limitPct ? 'bg-[#ff0080]' : size > 1 ? 'bg-[#ff0080]/60' : 'bg-[#ff0080]/30';
     return { className: `${shade} ${strength} text-white`, glyph: '▲' };
   }
-  const shade = size > LARGE ? 'bg-[#00b3ff]' : size > 1 ? 'bg-[#00b3ff]/60' : 'bg-[#00b3ff]/30';
+  const shade = size > limitPct ? 'bg-[#00b3ff]' : size > 1 ? 'bg-[#00b3ff]/60' : 'bg-[#00b3ff]/30';
   return { className: `${shade} ${strength} text-white`, glyph: '▼' };
 }
 
@@ -65,28 +65,29 @@ function timeLabel(snapshot: Snapshot, t: Translate, locale: string): string {
   return Number.isNaN(time) ? t('heat.timeNotRecorded') : new Date(time).toLocaleString(locale);
 }
 
-const LEGEND: { cell: HeatCell; key: string }[] = [
-  { cell: { kind: 'change', value: 1, changePct: 12 }, key: 'heat.legendRoseHigh' },
-  { cell: { kind: 'change', value: 1, changePct: 5 }, key: 'heat.legendRose' },
-  { cell: { kind: 'change', value: 1, changePct: -5 }, key: 'heat.legendFell' },
-  { cell: { kind: 'change', value: 1, changePct: 0 }, key: 'heat.legendNoChange' },
-  { cell: { kind: 'first', value: 1, changePct: null }, key: 'heat.legendNothing' },
-  { cell: { kind: 'unknown', value: null, changePct: null }, key: 'heat.legendNotReported' },
-  { cell: { kind: 'absent', value: null, changePct: null }, key: 'heat.legendNotInSnapshot' },
-];
+function legendFor(limitPct: number): { cell: HeatCell; text: string }[] {
+  return [
+    { cell: { kind: 'change', value: 1, changePct: limitPct + 2 }, text: `rose more than ${limitPct}%` },
+    { cell: { kind: 'change', value: 1, changePct: Math.max(1, limitPct / 2) }, text: 'rose' },
+    { cell: { kind: 'change', value: 1, changePct: -5 }, text: 'fell' },
+    { cell: { kind: 'change', value: 1, changePct: 0 }, text: 'no change' },
+    { cell: { kind: 'first', value: 1, changePct: null }, text: 'nothing earlier to compare' },
+    { cell: { kind: 'unknown', value: null, changePct: null }, text: 'not reported' },
+    { cell: { kind: 'absent', value: null, changePct: null }, text: 'not in the snapshot' },
+  ];
+}
 
 const cellBox = 'w-5 h-5 min-w-5 p-0 text-center align-middle text-[9px] leading-5 border border-black/60';
 
 // One row of cells. Memoised, so moving focus re-renders only the rows it leaves and enters.
-const HeatRowView = memo(function HeatRowView({ row, r, commits, activeCol }: { row: HeatRow; r: number; commits: string[]; activeCol: number }) {
-  const { t, language } = useI18n();
+const HeatRowView = memo(function HeatRowView({ row, r, commits, activeCol, limitPct }: { row: HeatRow; r: number; commits: string[]; activeCol: number; limitPct: number }) {
   return (
     <tr>
       <th scope="row" className="sticky left-0 z-10 bg-[#030303] px-2 text-left text-xs font-normal text-[#00ff9d] whitespace-nowrap">
         {row.name}
       </th>
       {row.cells.map((cell, c) => {
-        const look = cellLook(cell);
+        const look = cellLook(cell, limitPct);
         return (
           <td
             key={c}
@@ -128,10 +129,11 @@ interface HeatMapProps {
   startIndex: number;
   endIndex: number;
   onSelect: (name: string) => void;
+  // The regression limit in use; defaults to 10%.
+  regressionLimitPct?: number;
 }
 
-export default function HeatMap({ snapshots, names, startIndex, endIndex, onSelect }: HeatMapProps) {
-  const { t, language } = useI18n();
+export default function HeatMap({ snapshots, names, startIndex, endIndex, onSelect, regressionLimitPct = LARGE }: HeatMapProps) {
   const [metric, setMetric] = useState<MetricKey>('cpu_instructions');
   const [active, setActive] = useState({ row: 0, col: Number.MAX_SAFE_INTEGER });
   const readout = useRef<ReadoutHandle>(null);
@@ -214,9 +216,9 @@ export default function HeatMap({ snapshots, names, startIndex, endIndex, onSele
         </div>
       </div>
 
-      <ul className="flex flex-wrap gap-x-4 gap-y-1 mb-3 text-[10px] text-[#00ff9d]/70" aria-label={t('heat.key')}>
-        {LEGEND.map(({ cell, key }) => {
-          const look = cellLook(cell);
+      <ul className="flex flex-wrap gap-x-4 gap-y-1 mb-3 text-[10px] text-[#00ff9d]/70" aria-label="Heat map key">
+        {legendFor(regressionLimitPct).map(({ cell, text }) => {
+          const look = cellLook(cell, regressionLimitPct);
           return (
             <li key={key} className="flex items-center gap-1">
               <span className={`inline-block ${cellBox} ${look.className}`} aria-hidden="true">{look.glyph}</span>
@@ -273,7 +275,7 @@ export default function HeatMap({ snapshots, names, startIndex, endIndex, onSele
           </thead>
           <tbody>
             {rows.map((row, r) => (
-              <HeatRowView key={row.name} row={row} r={r} commits={commits} activeCol={r === at.row ? at.col : -1} />
+              <HeatRowView key={row.name} row={row} r={r} commits={commits} activeCol={r === at.row ? at.col : -1} limitPct={regressionLimitPct} />
             ))}
           </tbody>
         </table>

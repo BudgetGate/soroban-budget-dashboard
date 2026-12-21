@@ -458,9 +458,9 @@ describe('Dashboard App UI Component', () => {
   });
 
   it.each([
-    { name: 'flags a CPU increase above 10% between the last two snapshots', cpu: 111, status: 'Regression Detected' },
-    { name: 'stays clear for a CPU increase of 10% or less', cpu: 110, status: 'Clear' },
-  ])('$name', async ({ cpu, status }) => {
+    { name: 'flags a CPU increase above 10% between the last two snapshots', cpu: 111, status: 'Regression Detected', offenders: 1 },
+    { name: 'stays clear for a CPU increase of 10% or less', cpu: 110, status: 'Clear', offenders: 0 },
+  ])('$name', async ({ cpu, status, offenders }) => {
     const history: SnapshotHistory = {
       snapshots: [
         snapshot('aaaaaaa', [fn('mint', 100)]),
@@ -472,6 +472,71 @@ describe('Dashboard App UI Component', () => {
     render(<App />);
 
     expect(await screen.findByText(status)).toBeInTheDocument();
+    expect(screen.queryAllByRole('list', { name: 'Functions with a regression' })).toHaveLength(offenders);
+  });
+
+  describe('regression offenders', () => {
+    function regressionCard() {
+      return screen.getByText('Regression status').closest('.glass-panel') as HTMLElement;
+    }
+
+    it('lists the functions driving Regression Detected with their before → after metrics and opens a history', async () => {
+      fetchHistory.mockResolvedValue({
+        snapshots: [
+          snapshot('aaaaaaa', [fn('mint', 291573), fn('burn', 200), fn('hold', 100)]),
+          snapshot('bbbbbbb', [fn('mint', 449005), fn('burn', 260), fn('hold', 110)]),
+        ],
+      });
+      render(<App />);
+
+      expect(await screen.findByText('Regression Detected')).toBeInTheDocument();
+      const card = regressionCard();
+      expect(card).toHaveTextContent('Flags a rise of more than 10% in any of the five metrics, or any rise from 0, since the previous snapshot.');
+      const list = within(card).getByRole('list', { name: 'Functions with a regression' });
+      expect(within(list).getAllByRole('listitem').map(item => item.textContent)).toEqual([
+        'mint CPU instructions 291,573 → 449,005 (+54%)',
+        'burn CPU instructions 200 → 260 (+30%)',
+      ]);
+      expect(list).not.toHaveTextContent('hold');
+
+      fireEvent.click(within(list).getByRole('button', { name: 'Show history of burn' }));
+      expect(screen.getByRole('region', { name: 'History of burn' })).toBeInTheDocument();
+      expect(screen.getByRole('combobox', { name: /Function/i })).toHaveValue('burn');
+    });
+
+    it('leaves out a name repeated in a snapshot', async () => {
+      fetchHistory.mockResolvedValue({
+        snapshots: [
+          snapshot('aaaaaaa', [fn('mint', 100), fn('burn', 100)]),
+          snapshot('bbbbbbb', [fn('mint', 100), fn('mint', 900), fn('burn', 200)]),
+        ],
+      });
+      render(<App />);
+
+      expect(await screen.findByText('Regression Detected')).toBeInTheDocument();
+      const list = within(regressionCard()).getByRole('list', { name: 'Functions with a regression' });
+      expect(within(list).getAllByRole('listitem').map(item => item.textContent)).toEqual([
+        'burn CPU instructions 100 → 200 (+100%)',
+      ]);
+    });
+
+    it('shows at most three offenders and counts the rest', async () => {
+      fetchHistory.mockResolvedValue({
+        snapshots: [
+          snapshot('aaaaaaa', [fn('alpha', 100), fn('beta', 100), fn('gamma', 100), fn('delta', 100)]),
+          snapshot('bbbbbbb', [fn('alpha', 200), fn('beta', 200), fn('gamma', 200), fn('delta', 200)]),
+        ],
+      });
+      render(<App />);
+
+      expect(await screen.findByText('Regression Detected')).toBeInTheDocument();
+      const card = regressionCard();
+      const list = within(card).getByRole('list', { name: 'Functions with a regression' });
+      expect(within(list).getAllByRole('listitem')).toHaveLength(3);
+      expect(card).toHaveTextContent('and 1 more function');
+      expect(within(list).getByRole('button', { name: 'Show history of delta' })).toBeInTheDocument();
+      expect(within(list).queryByRole('button', { name: 'Show history of gamma' })).not.toBeInTheDocument();
+    });
   });
 
   it('flags non-CPU regressions such as write_bytes tripling and lists affected functions and metrics', async () => {
@@ -958,7 +1023,7 @@ describe('Dashboard App UI Component', () => {
       fireEvent.change(picker, { target: { value: name } });
       fireEvent.keyDown(picker, { key: 'Enter' });
     };
-    const chartTitles = () => screen.getAllByRole('region').map(r => r.getAttribute('aria-label')).filter(n => !/^(History of|History range|Functions|Function changes|Release summary|Top movers|Trend alerts|Heat map|Compare projects)/.test(n ?? ''));
+    const chartTitles = () => screen.getAllByRole('region').map(r => r.getAttribute('aria-label')).filter(n => !/^(History of|History range|Functions|Function changes|Release summary|Top movers|Trend alerts|Heat map|Compare projects|Alert limits|Cost jumps)/.test(n ?? ''));
 
     it('draws one chart per metric with the selected functions, and a history table for each', async () => {
       fetchHistory.mockResolvedValue(history);
@@ -1134,6 +1199,25 @@ describe('Dashboard App UI Component', () => {
       expect(rows[0]).toHaveTextContent('not recorded');
     });
 
+    it('shows how stable each cost is, and says when there are too few measurements', async () => {
+      fetchHistory.mockResolvedValueOnce({
+        snapshots: [snapshot('c000001', [fn('mint', 100)]), snapshot('c000002', [fn('mint', 110)])],
+      });
+      const { unmount } = render(<App />);
+      let table = await screen.findByRole('region', { name: 'Functions' });
+      expect(within(table).getAllByRole('row')[1]).toHaveTextContent('Too few measurements (2 of 3 needed)');
+      unmount();
+
+      fetchHistory.mockResolvedValueOnce({
+        snapshots: [100, 110, 105, 200].map((cpu, i) => snapshot(`c00000${i}`, [fn('mint', cpu)])),
+      });
+      render(<App />);
+      table = await screen.findByRole('region', { name: 'Functions' });
+      const row = within(table).getAllByRole('row')[1];
+      expect(row).toHaveTextContent('Changed in 3 of 3 steps between measurements');
+      expect(row).toHaveTextContent('larger than any of the last 2 changes');
+    });
+
     it('opens a function history from the table and returns to all functions', async () => {
       fetchHistory.mockResolvedValue(history);
       render(<App />);
@@ -1176,6 +1260,174 @@ describe('Dashboard App UI Component', () => {
       const row = within(await screen.findByRole('region', { name: 'Functions' })).getAllByRole('row')[1];
       expect(row).toHaveTextContent('mintnot recorded');
       expect(screen.getByRole('heading', { name: 'Latest commit' }).parentElement?.parentElement).toHaveTextContent('not recorded');
+    });
+  });
+
+  describe('commit links', () => {
+    function applyUrl(url: string) {
+      fireEvent.change(screen.getByPlaceholderText('Data source URL'), { target: { value: url } });
+      fireEvent.click(screen.getByRole('button', { name: 'Refresh Data' }));
+    }
+
+    it.each([
+      { name: 'github:// URL', url: 'github://BudgetGate/budgetgate-action-test/budgetgate-history/history.json' },
+      { name: 'raw.githubusercontent.com URL', url: 'https://raw.githubusercontent.com/BudgetGate/budgetgate-action-test/budgetgate-history/history.json' },
+    ])('links commit cells in both tables to the commit page ($name)', async ({ url }) => {
+      fetchHistory.mockResolvedValue({
+        snapshots: [
+          snapshot('aaaaaaa1111111111111111111111111111111', [fn('mint', 100)]),
+          snapshot('bbbbbbb2222222222222222222222222222222', [fn('mint', 120)]),
+        ],
+      });
+      render(<App />);
+      await screen.findByText('Resource use');
+
+      applyUrl(url);
+      const table = await screen.findByRole('region', { name: 'Functions' });
+      const link = within(table).getByRole('link', { name: 'bbbbbbb' });
+      expect(link).toHaveAttribute('href', 'https://github.com/BudgetGate/budgetgate-action-test/commit/bbbbbbb2222222222222222222222222222222');
+      expect(link).toHaveAttribute('target', '_blank');
+      expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+      // The visible text stays the short label.
+      expect(link).toHaveTextContent(/^bbbbbbb$/);
+
+      fireEvent.click(within(table).getByRole('button', { name: 'Show history of mint' }));
+      const history = screen.getByRole('region', { name: 'History of mint' });
+      expect(within(history).getAllByRole('link').map(a => a.getAttribute('href'))).toEqual([
+        'https://github.com/BudgetGate/budgetgate-action-test/commit/bbbbbbb2222222222222222222222222222222',
+        'https://github.com/BudgetGate/budgetgate-action-test/commit/aaaaaaa1111111111111111111111111111111',
+      ]);
+    });
+
+    it('does not link commits for a source that is not a GitHub history', async () => {
+      fetchHistory.mockResolvedValue({
+        snapshots: [
+          snapshot('aaaaaaa111', [fn('mint', 100)]),
+          snapshot('bbbbbbb222', [fn('mint', 120)]),
+        ],
+      });
+      render(<App />);
+      await screen.findByText('Resource use');
+
+      applyUrl('https://example.test/history.json');
+      const table = await screen.findByRole('region', { name: 'Functions' });
+      expect(within(table).queryByRole('link')).not.toBeInTheDocument();
+      expect(within(table).getByText('bbbbbbb')).toBeInTheDocument();
+
+      fireEvent.click(within(table).getByRole('button', { name: 'Show history of mint' }));
+      expect(within(screen.getByRole('region', { name: 'History of mint' })).queryByRole('link')).not.toBeInTheDocument();
+    });
+
+    it('keeps an empty SHA as plain "not recorded" text', async () => {
+      fetchHistory.mockResolvedValue({ snapshots: [snapshot('', [fn('mint', 100)])] });
+      render(<App />);
+      await screen.findByText('Resource use');
+
+      applyUrl('github://BudgetGate/budgetgate-action-test/budgetgate-history/history.json');
+      const table = await screen.findByRole('region', { name: 'Functions' });
+      const row = within(table).getAllByRole('row')[1];
+      expect(row).toHaveTextContent('mintnot recorded');
+      expect(within(row).queryByRole('link')).not.toBeInTheDocument();
+    });
+  });
+
+  describe('CSV export', () => {
+    function readBlob(blob: Blob): Promise<string> {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.onerror = () => reject(reader.error);
+        reader.readAsText(blob);
+      });
+    }
+
+    // jsdom has no URL.createObjectURL, so it is stubbed here; the Blob save itself is browser-only.
+    async function downloadCsv(): Promise<{ csv: string; filename: string }> {
+      const blobs: Blob[] = [];
+      const filenames: string[] = [];
+      const original = { create: URL.createObjectURL, revoke: URL.revokeObjectURL };
+      URL.createObjectURL = vi.fn((blob: Blob) => { blobs.push(blob); return 'blob:test-url'; }) as unknown as typeof URL.createObjectURL;
+      URL.revokeObjectURL = vi.fn() as unknown as typeof URL.revokeObjectURL;
+      const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+        filenames.push(this.download);
+      });
+      try {
+        fireEvent.click(screen.getByRole('button', { name: 'Download CSV of the charted data' }));
+        return { csv: await readBlob(blobs[0]), filename: filenames[0] };
+      } finally {
+        click.mockRestore();
+        if (original.create) URL.createObjectURL = original.create;
+        else delete (URL as unknown as Record<string, unknown>).createObjectURL;
+        if (original.revoke) URL.revokeObjectURL = original.revoke;
+        else delete (URL as unknown as Record<string, unknown>).revokeObjectURL;
+      }
+    }
+
+    it('exports the charted sample data with unknowns empty and zeros as 0', async () => {
+      fetchHistory.mockResolvedValue({
+        snapshots: [
+          snapshot('aaaaaaa', [fn('mint', 100)]),
+          snapshot('bbbbbbb', [fn('mint', 0)]),
+        ],
+      });
+      render(<App />);
+      await screen.findByText('Resource use');
+
+      const { csv, filename } = await downloadCsv();
+
+      expect(filename).toBe('budgetgate-sample-all.csv');
+      expect(csv).toBe([
+        'commit,cpu_instructions (instructions),read_bytes (bytes),write_bytes (bytes),read_entries (entries),write_entries (entries)',
+        'aaaaaaa,100,0,0,,',
+        'bbbbbbb,0,0,0,,',
+      ].join('\r\n') + '\r\n');
+    });
+
+    it('exports the selected function from a GitHub source with source and function in the file name', async () => {
+      fetchHistory.mockResolvedValue({
+        snapshots: [
+          snapshot('aaaaaaa', [fn('mint', 100), fn('burn', 50)]),
+          snapshot('bbbbbbb', [fn('mint', 120), fn('burn', 50)]),
+        ],
+      });
+      render(<App />);
+      await screen.findByText('Resource use');
+
+      fireEvent.change(screen.getByPlaceholderText('Data source URL'), { target: { value: 'github://BudgetGate/budgetgate-action-test/budgetgate-history/history.json' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Refresh Data' }));
+      const picker = await screen.findByRole('combobox', { name: /Function/i });
+      fireEvent.focus(picker);
+      fireEvent.change(picker, { target: { value: 'mint' } });
+      fireEvent.keyDown(picker, { key: 'Enter' });
+
+      const { csv, filename } = await downloadCsv();
+
+      expect(filename).toBe('budgetgate-BudgetGate-budgetgate-action-test-mint.csv');
+      expect(csv.split('\r\n')[0]).toBe('commit,cpu_instructions (instructions),read_bytes (bytes),write_bytes (bytes),read_entries (entries),write_entries (entries)');
+      expect(csv.split('\r\n').slice(1, 3)).toEqual(['aaaaaaa,100,0,0,,', 'bbbbbbb,120,0,0,,']);
+    });
+  });
+
+  describe('PNG export', () => {
+    beforeEach(() => { drawCharts.drawn = true; });
+    afterEach(() => { drawCharts.drawn = false; });
+
+    it('gives each chart a Download PNG control, and none when nothing is reported', async () => {
+      fetchHistory.mockResolvedValue({
+        snapshots: [
+          snapshot('aaaaaaa', [fn('mint', 100)]),
+          snapshot('bbbbbbb', [fn('mint', 120)]),
+        ],
+      });
+      render(<App />);
+      await screen.findByText('Resource use');
+
+      const cpu = screen.getByRole('region', { name: 'CPU instructions' });
+      expect(within(cpu).getByRole('button', { name: 'Download CPU instructions chart as PNG' })).toBeInTheDocument();
+      expect(within(screen.getByRole('region', { name: 'Ledger bytes' })).getByRole('button', { name: 'Download Ledger bytes chart as PNG' })).toBeInTheDocument();
+      // fn() builds schema 1.0 functions, so entry counts are not reported and there is nothing to export.
+      const entries = screen.getByRole('region', { name: 'Footprint entries' });
+      expect(within(entries).queryByRole('button', { name: /Download/ })).not.toBeInTheDocument();
     });
   });
 
@@ -2363,7 +2615,8 @@ describe('readable numbers', () => {
     expect(copy.defaultPrevented).toBe(true);
     const [type, text] = setData.mock.calls[0];
     expect(type).toBe('text/plain');
-    expect((text as string).split('\t').slice(3, 6)).toEqual(['38,214,556+0.6%', '2,048 B+33.3%', '80 B±0%']);
+    // The Cost stability column comes before the numbers.
+    expect((text as string).split('\t').slice(4, 7)).toEqual(['38,214,556+0.6%', '2,048 B+33.3%', '80 B±0%']);
     window.getSelection()!.removeAllRanges();
   });
 
@@ -3571,5 +3824,86 @@ describe('metric help', () => {
     window.localStorage.setItem('soroban-budget-dashboard:guide-open', 'false');
     await load();
     expect(screen.getByRole('button', { name: /How to read the numbers/ })).toHaveAttribute('aria-expanded', 'false');
+  });
+});
+
+describe('snapshot order and repeated commits', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.localStorage.clear();
+  });
+
+  it('shows snapshots in time order when the file is out of order, and says so', async () => {
+    const raw = {
+      snapshots: [
+        { ...snapshot('bbbbbbb', [fn('mint', 1200)]), generated_at: '2026-08-03T12:00:00Z' },
+        { ...snapshot('ccccccc', [fn('mint', 1500)]), generated_at: '2026-08-02T12:00:00Z' },
+        { ...snapshot('aaaaaaa', [fn('mint', 1000)]), generated_at: '2026-08-01T12:00:00Z' },
+      ],
+    };
+    fetchHistory.mockImplementation(async () => api.parseHistory(raw));
+    render(<App />);
+
+    const note = await screen.findByRole('note', { name: 'Snapshot order' });
+    expect(note).toHaveTextContent('The snapshots in this file were not in time order. They are shown oldest to newest by generated_at.');
+
+    const latest = screen.getByRole('heading', { name: 'Latest commit' }).closest('.glass-panel');
+    expect(latest).toHaveTextContent('bbbbbbb');
+    expect(latest).not.toHaveTextContent('ccccccc');
+
+    const functions = screen.getByRole('region', { name: 'Functions' });
+    expect(functions).toHaveTextContent('bbbbbbb');
+    expect(functions).not.toHaveTextContent('ccccccc');
+
+    fireEvent.click(within(functions).getByRole('button', { name: 'Show history of mint' }));
+    const history = screen.getByRole('region', { name: 'History of mint' });
+    const rows = within(history).getAllByRole('row').slice(1);
+    expect(rows).toHaveLength(3);
+    expect(rows[0]).toHaveTextContent('bbbbbbb');
+    expect(rows[1]).toHaveTextContent('ccccccc');
+    expect(rows[2]).toHaveTextContent('aaaaaaa');
+  });
+
+  it('keeps the file order when a snapshot has no valid time', async () => {
+    const raw = {
+      snapshots: [
+        { ...snapshot('ccccccc', [fn('mint', 100)]), generated_at: '2026-08-02T12:00:00Z' },
+        { ...snapshot('aaaaaaa', [fn('mint', 200)]), generated_at: '' },
+      ],
+    };
+    fetchHistory.mockImplementation(async () => api.parseHistory(raw));
+    render(<App />);
+
+    await screen.findByText('Resource use');
+    expect(screen.queryByRole('note', { name: 'Snapshot order' })).not.toBeInTheDocument();
+    const latest = screen.getByRole('heading', { name: 'Latest commit' }).closest('.glass-panel');
+    expect(latest).toHaveTextContent('aaaaaaa');
+  });
+
+  it('keeps one measurement per repeated commit, says which one counts and alerts once', async () => {
+    const raw = {
+      snapshots: [
+        { ...snapshot('aaaaaaa', [fn('mint', 1000)]), generated_at: '2026-08-01T12:00:00Z' },
+        { ...snapshot('bbbbbbb', [fn('mint', 1200)]), generated_at: '2026-08-02T12:00:00Z' },
+        { ...snapshot('bbbbbbb', [fn('mint', 1200)]), generated_at: '2026-08-03T12:00:00Z' },
+      ],
+    };
+    fetchHistory.mockImplementation(async () => api.parseHistory(raw));
+    render(<App />);
+
+    const note = await screen.findByRole('note', { name: 'Snapshot order' });
+    expect(note).toHaveTextContent('Commit bbbbbbb appears 2 times. The newest copy counts; 1 earlier copy is left out of the charts, alerts and tables.');
+    expect(note).not.toHaveTextContent('different numbers');
+
+    const regression = screen.getByRole('heading', { name: 'Regression status' }).closest('.glass-panel');
+    expect(regression).toHaveTextContent('1 function: CPU instructions');
+    expect(regression).toHaveTextContent('Largest rise: mint');
+    expect(screen.getByRole('region', { name: 'Trend alerts' })).toBeInTheDocument();
+
+    fireEvent.click(within(screen.getByRole('region', { name: 'Functions' })).getByRole('button', { name: 'Show history of mint' }));
+    const rows = within(screen.getByRole('region', { name: 'History of mint' })).getAllByRole('row').slice(1);
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toHaveTextContent('bbbbbbb');
+    expect(rows[1]).toHaveTextContent('aaaaaaa');
   });
 });

@@ -1,3 +1,5 @@
+import { attachHistoryOrder, orderSnapshots } from './snapshotOrder';
+
 export interface SnapshotFunction {
   name: string;
   fixture_id: string;
@@ -207,36 +209,34 @@ function checkSnapshot(snapshot: unknown, i: number): asserts snapshot is Snapsh
   });
 }
 
-// Snapshots without metadata (generated_at is empty) sort as the oldest, keeping input order.
-function generatedAtMs(snapshot: Snapshot): number {
-  if (typeof snapshot.generated_at !== 'string' || snapshot.generated_at === '') return 0;
-  const time = Date.parse(snapshot.generated_at);
-  return Number.isNaN(time) ? 0 : time;
-}
-
-function chronological(snapshots: Snapshot[]): Snapshot[] {
-  return snapshots
-    .map((snapshot, index) => ({ snapshot, index, time: generatedAtMs(snapshot) }))
-    .sort((a, b) => a.time - b.time || a.index - b.index)
-    .map(entry => entry.snapshot);
-}
-
 // Checks the history's shape, every snapshot's schema_version and metadata, and
 // every function entry before any field is used. Accepts a history object, a single snapshot, or a list of
-// snapshots; a list becomes a history ordered by generated_at.
+// snapshots. Snapshots are put in time order only when every generated_at is valid; otherwise
+// the file's order is kept. A repeated commit keeps its last copy (see orderSnapshots).
 export function parseHistory(data: unknown): SnapshotHistory {
   if (isRecord(data) && Array.isArray(data.snapshots)) {
     data.snapshots.forEach(checkSnapshot);
     // The checks above cover what the dashboard relies on before reading fields.
-    return data as unknown as SnapshotHistory;
+    const original = data as unknown as SnapshotHistory;
+    const { snapshots, order } = orderSnapshots(original.snapshots);
+    const history = snapshots.length === original.snapshots.length && snapshots.every((snapshot, i) => snapshot === original.snapshots[i])
+      ? original
+      : { ...original, snapshots };
+    attachHistoryOrder(history, order);
+    return history;
   }
   if (Array.isArray(data)) {
     data.forEach(checkSnapshot);
-    return { snapshots: chronological(data) };
+    const { snapshots, order } = orderSnapshots(data as Snapshot[]);
+    const history: SnapshotHistory = { snapshots };
+    attachHistoryOrder(history, order);
+    return history;
   }
   if (isRecord(data) && !('snapshots' in data) && ('schema_version' in data || 'functions' in data)) {
     checkSnapshot(data, 0);
-    return { snapshots: [data] };
+    const history: SnapshotHistory = { snapshots: [data] };
+    attachHistoryOrder(history, orderSnapshots([data]).order);
+    return history;
   }
   throw new Error('The data source is not a snapshot history: expected an object with a "snapshots" array, a single snapshot, or a list of snapshots.');
 }
@@ -252,6 +252,45 @@ function githubErrorMessage(body: string): string {
     // Not JSON: the body is the message.
   }
   return body;
+}
+
+export interface GithubRepo {
+  owner: string;
+  repo: string;
+}
+
+function decodeSegment(segment: string): string | null {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return null;
+  }
+}
+
+// The GitHub repository a data source points to, for the two documented GitHub forms:
+// github://owner/repo/ref/path and https://raw.githubusercontent.com/owner/repo/ref/path.
+// Any other source has no repository to link to, so it returns null; a repo is never guessed.
+export function githubRepoFromUrl(dataSourceUrl: string): GithubRepo | null {
+  if (!dataSourceUrl) return null;
+  if (dataSourceUrl.startsWith('github://')) {
+    const parts = dataSourceUrl.slice('github://'.length).split('/');
+    if (parts.length < 4 || parts[0] === '' || parts[1] === '') return null;
+    const owner = decodeSegment(parts[0]);
+    const repo = decodeSegment(parts[1]);
+    return owner && repo ? { owner, repo } : null;
+  }
+  let url: URL;
+  try {
+    url = new URL(dataSourceUrl);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== 'https:' || url.hostname !== 'raw.githubusercontent.com') return null;
+  const parts = url.pathname.split('/').slice(1);
+  if (parts.length < 4 || parts[0] === '' || parts[1] === '') return null;
+  const owner = decodeSegment(parts[0]);
+  const repo = decodeSegment(parts[1]);
+  return owner && repo ? { owner, repo } : null;
 }
 
 // The Contents API address of a file. Each name is encoded, so one with a space, "#" or "?" works.

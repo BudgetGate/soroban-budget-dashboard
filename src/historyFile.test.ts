@@ -9,7 +9,7 @@ import testnet from './testdata/snapshot_testnet.json';
 
 const real = parseHistory({ snapshots: [counterV1, counterV2, testnet] });
 const load = (text: string) => parseHistory(JSON.parse(text));
-const part = { functions: ['bump'], startIndex: 1, endIndex: 2 };
+const part = { functions: ['bump'], startIndex: 0, endIndex: 1 };
 
 describe('historyFileText', () => {
   it('saves a complete history exactly as it was loaded, with fields the dashboard does not know', () => {
@@ -28,13 +28,14 @@ describe('historyFileText', () => {
   it('saves a part, says so, and draws the same charts when loaded', () => {
     const read = load(historyFileText(real, false, part));
     expect(read.dashboard_note).toEqual({
-      text: 'Part of a longer history: snapshots 2 to 3 of 3, with only these functions: bump.',
-      part: { functions: ['bump'], first_snapshot: 2, last_snapshot: 3, total_snapshots: 3 },
+      text: 'Part of a longer history: snapshots 1 to 2 of 3, with only these functions: bump.',
+      part: { functions: ['bump'], first_snapshot: 1, last_snapshot: 2, total_snapshots: 3 },
     });
     expect(notMeasured(read)).toBeNull();
-    // The last snapshot has no bump: a gap, not a missing snapshot.
-    expect(read.snapshots.map(s => s.functions.length)).toEqual([1, 0]);
-    expect(toChartPoints(read.snapshots, 'bump')).toEqual(toChartPoints(real.snapshots.slice(1), 'bump'));
+    // Snapshots load oldest first when every time is valid: core's testnet snapshot has no bump,
+    // so it is a gap, not a missing snapshot.
+    expect(read.snapshots.map(s => s.functions.length)).toEqual([0, 1]);
+    expect(toChartPoints(read.snapshots, 'bump')).toEqual(toChartPoints(real.snapshots.slice(0, 2), 'bump'));
   });
 
   it('says a range with every function is a part', () => {

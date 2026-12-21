@@ -11,13 +11,16 @@
    ```bash
    npm run lint      # oxlint
    npm test          # Vitest with jsdom; the data API is mocked, no network
+   npm run test:browser   # headless Chromium on the built site (needs npm run build first)
    npm run test:coverage  # the same tests with a coverage summary (what CI runs)
    npm run build     # tsc -b (type-checks src/, tests included), then vite build
    npm run size      # compressed size of the build against its limits
    ```
 4. Run the app with `npm run dev` and open the URL Vite prints.
 
-CI runs lint, the tests with coverage, the build and the size check, in that order, on every pull request to `main`. Vercel builds a preview of each pull request.
+CI runs lint, the tests with coverage, the build and the size check, in that order, on every pull request to `main`. A separate Lighthouse workflow runs the built page three times and checks the middle score of performance, accessibility and best practices against `.github/lighthouse-budget.json`; the reports are uploaded as the `lighthouse-report` artifact and the scores are in its job summary. Vercel builds a preview of each pull request.
+
+New to the code? The [contributor guide](docs/contributor-guide.md) follows one value from a snapshot field to a tested chart, explains the rules on unknown values, rendering, colours and the security policy, and shows how to make a test history with special cases.
 
 ## Test histories
 
@@ -43,7 +46,7 @@ The same options and seed always give the same file. Files go to `generated/`, w
 - **Strict TypeScript.** Strict mode is TypeScript 6's default (the tsconfig doesn't set it, so don't turn it off). No `any` without a comment saying why.
 - **Tests** mock `fetchSnapshotHistory` with typed snapshot data. Check what the page shows, not implementation details.
 - **Charts** must be readable without colour alone and show units.
-- **Docs** for users live in [BudgetGate/docs](https://github.com/BudgetGate/docs), not in this repo.
+- **Docs** for users live in [BudgetGate/docs](https://github.com/BudgetGate/docs), not in this repo. Code guides, such as the [contributor guide](docs/contributor-guide.md) and [self-hosting guide](docs/self-hosting.md), live here.
 - **Dependencies:** check that the existing stack can't do the job before adding one, and say why in the PR.
 
 ## Download size
@@ -58,6 +61,8 @@ If it fails:
 4. If the growth is worth it, raise the limit in the same PR and say why.
 
 ## Accessibility checks
+
+`tests/browser/run.mjs` (`npm run test:browser`, after `npm run build`) opens the built site in headless Chromium: sample data, a loaded history answered by the browser test itself (no outside host), an error, choosing a function and typing quickly into the address field. Any console error fails it. On failure, a picture, a trace and the messages stay in `browser-test-results/`; CI uploads them. It needs Chromium for `playwright-core`: `npx playwright-core install chromium`.
 
 `src/accessibility.test.tsx` runs [axe-core](https://github.com/dequelabs/axe-core) on six screens: sample data, a loaded source, one function's history, an error, a rate limit and an empty history. The charts are drawn at a fixed size, so their SVG is checked too. It runs with `npm test`, so CI fails on any new problem.
 

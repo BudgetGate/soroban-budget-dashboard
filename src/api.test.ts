@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { clearGithubCache, fetchSnapshotHistory, githubFetchInfo, maxAgeSeconds, parseHistory, rateLimitFrom, RateLimitError } from './api';
+import { clearGithubCache, fetchSnapshotHistory, githubFetchInfo, githubRepoFromUrl, maxAgeSeconds, parseHistory, rateLimitFrom, RateLimitError } from './api';
+import { historyOrderInfo } from './snapshotOrder';
 
 // Stands in for the network on github:// reads; a response body can be read only once, so each
 // call gets a new Response.
@@ -54,14 +55,53 @@ describe('parseHistory', () => {
     expect(parseHistory(single)).toEqual({ snapshots: [single] });
   });
 
-  it('accepts a list of snapshots and orders it by generated_at', () => {
+  it('keeps the file order of a list when any snapshot has no valid time', () => {
     const later = snapshot('2.0', { generated_at: '2026-10-27T14:07:44Z', commit_sha: 'later' });
     const earlier = snapshot('2.0', { generated_at: '2026-10-27T14:07:42Z', commit_sha: 'earlier' });
     const undated = snapshot('1.0', { generated_at: '', commit_sha: 'undated' });
 
     const parsed = parseHistory([later, undated, earlier]);
 
-    expect(parsed.snapshots.map(s => s.commit_sha)).toEqual(['undated', 'earlier', 'later']);
+    expect(parsed.snapshots.map(s => s.commit_sha)).toEqual(['later', 'undated', 'earlier']);
+    expect(historyOrderInfo(parsed)).toEqual({ allTimes: false, reordered: false, repeated: [] });
+  });
+
+  it('orders a list by generated_at when every time is valid and says it reordered', () => {
+    const later = snapshot('2.0', { generated_at: '2026-10-27T14:07:44Z', commit_sha: 'later' });
+    const earlier = snapshot('2.0', { generated_at: '2026-10-27T14:07:42Z', commit_sha: 'earlier' });
+
+    const parsed = parseHistory([later, earlier]);
+
+    expect(parsed.snapshots.map(s => s.commit_sha)).toEqual(['earlier', 'later']);
+    expect(historyOrderInfo(parsed)?.reordered).toBe(true);
+  });
+
+  it('orders a history object by generated_at when every time is valid, keeping other fields', () => {
+    const later = snapshot('2.0', { generated_at: '2026-10-27T14:07:44Z', commit_sha: 'later' });
+    const earlier = snapshot('2.0', { generated_at: '2026-10-27T14:07:42Z', commit_sha: 'earlier' });
+    const data = { snapshots: [later, earlier], dashboard_note: { not_measured: 'sample' } };
+
+    const parsed = parseHistory(data);
+
+    expect(parsed.snapshots.map(s => s.commit_sha)).toEqual(['earlier', 'later']);
+    expect(parsed.dashboard_note).toEqual({ not_measured: 'sample' });
+    expect(historyOrderInfo(parsed)?.reordered).toBe(true);
+  });
+
+  it('keeps the last copy of a repeated commit and records which measurement counts', () => {
+    const first = snapshot('1.0', { generated_at: '2026-10-27T14:07:40Z', commit_sha: 'aaaaaaa', functions: [validFn({ cpu_instructions: 1000 })] });
+    const earlier = snapshot('1.0', { generated_at: '2026-10-27T14:07:42Z', commit_sha: 'bbbbbbb', functions: [validFn({ cpu_instructions: 1100 })] });
+    const later = snapshot('1.0', { generated_at: '2026-10-27T14:07:44Z', commit_sha: 'bbbbbbb', functions: [validFn({ cpu_instructions: 1200 })] });
+
+    const parsed = parseHistory({ snapshots: [first, earlier, later] });
+
+    expect(parsed.snapshots).toEqual([first, later]);
+    const repeated = historyOrderInfo(parsed)?.repeated ?? [];
+    expect(repeated).toHaveLength(1);
+    expect(repeated[0].commit).toBe('bbbbbbb');
+    expect(repeated[0].kept).toBe(later);
+    expect(repeated[0].dropped).toEqual([earlier]);
+    expect(repeated[0].different).toBe(true);
   });
 
   it('accepts an empty list as an empty history', () => {
@@ -91,6 +131,25 @@ describe('parseHistory', () => {
     { name: 'rejects string read_entries', data: { snapshots: [snapshot('2.0', { functions: [validFn({ read_entries: '3' })] })] }, error: /^Snapshot 1 \(commit abcdef0\), function "mint" has invalid "read_entries"/ },
   ])('$name', ({ data, error }) => {
     expect(() => parseHistory(data)).toThrow(error);
+  });
+});
+
+describe('githubRepoFromUrl', () => {
+  it.each([
+    { name: 'a github:// history', url: 'github://BudgetGate/budgetgate-action-test/budgetgate-history/history.json', want: { owner: 'BudgetGate', repo: 'budgetgate-action-test' } },
+    { name: 'a raw.githubusercontent.com history', url: 'https://raw.githubusercontent.com/BudgetGate/budgetgate-action-test/budgetgate-history/history.json', want: { owner: 'BudgetGate', repo: 'budgetgate-action-test' } },
+    { name: 'percent-encoded segments', url: 'github://own%20er/re%2Fpo/main/history.json', want: { owner: 'own er', repo: 're/po' } },
+    { name: 'another https host', url: 'https://example.test/BudgetGate/repo/main/history.json', want: null },
+    { name: 'a raw URL over http', url: 'http://raw.githubusercontent.com/o/r/main/history.json', want: null },
+    { name: 'a github.com page URL', url: 'https://github.com/o/r/blob/main/history.json', want: null },
+    { name: 'github:// without enough parts', url: 'github://owner/repo', want: null },
+    { name: 'github:// with an empty owner', url: 'github:///repo/main/history.json', want: null },
+    { name: 'a raw URL with too few segments', url: 'https://raw.githubusercontent.com/owner/repo', want: null },
+    { name: 'a raw URL without a ref', url: 'https://raw.githubusercontent.com/owner/repo/', want: null },
+    { name: 'an empty string', url: '', want: null },
+    { name: 'a malformed URL', url: 'not a url', want: null },
+  ])('$name → $want', ({ url, want }) => {
+    expect(githubRepoFromUrl(url)).toEqual(want);
   });
 });
 

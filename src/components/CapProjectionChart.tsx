@@ -15,12 +15,13 @@ const PAD = { left: 30, right: 10, top: 8, bottom: 16 };
 // and is the chart's text alternative.
 export default function CapProjectionChart({ trend }: { trend: CapTrend }) {
   const captionId = useId();
+  const limitPct = trend.limitPct ?? CAP_WARNING_PCT;
   const { measured, slope, commitsToLimit } = capProjection(trend);
   const last = measured.length - 1;
   const latest = measured[last];
 
   const xMax = last + (commitsToLimit ?? 0);
-  const highest = Math.max(CAP_WARNING_PCT, ...measured);
+  const highest = Math.max(limitPct, ...measured);
   const lowest = Math.min(...measured);
   const yTop = Math.ceil((highest + 5) / 10) * 10;
   const yBottom = Math.max(0, Math.floor((lowest - 5) / 10) * 10);
@@ -32,9 +33,9 @@ export default function CapProjectionChart({ trend }: { trend: CapTrend }) {
     `Straight-line estimate from the last ${measured.length} measurements of the share of network cap ` +
     `(solid line with dots): ${measured.map(p => `${oneDecimal(p)}%`).join(', ')}. ` +
     (commitsToLimit === null
-      ? `The latest share is already at or above the ${CAP_WARNING_PCT}% limit (dotted line), so there is nothing to project.`
+      ? `The latest share is already at or above the ${limitPct}% limit (dotted line), so there is nothing to project.`
       : `Continued from the latest share at the fitted +${oneDecimal(slope)} points per commit (dashed line), it reaches the ` +
-        `${CAP_WARNING_PCT}% limit (dotted line) ${oneDecimal(commitsToLimit)} commits after the latest measurement, ` +
+        `${limitPct}% limit (dotted line) ${oneDecimal(commitsToLimit)} commits after the latest measurement, ` +
         `so in about ${trend.commitsToWarning} commit${trend.commitsToWarning === 1 ? '' : 's'}.`);
 
   return (
@@ -48,11 +49,11 @@ export default function CapProjectionChart({ trend }: { trend: CapTrend }) {
       >
         <line
           data-part="limit"
-          x1={PAD.left} y1={y(CAP_WARNING_PCT)} x2={WIDTH - PAD.right} y2={y(CAP_WARNING_PCT)}
+          x1={PAD.left} y1={y(limitPct)} x2={WIDTH - PAD.right} y2={y(limitPct)}
           stroke="#00ff9d" strokeOpacity={0.5} strokeWidth={1} strokeDasharray="1 3"
         />
-        <text x={PAD.left - 4} y={y(CAP_WARNING_PCT) + 3} textAnchor="end" fontSize={8} fill="#00ff9d" fillOpacity={0.7}>
-          {CAP_WARNING_PCT}%
+        <text x={PAD.left - 4} y={y(limitPct) + 3} textAnchor="end" fontSize={8} fill="#00ff9d" fillOpacity={0.7}>
+          {limitPct}%
         </text>
         <text x={PAD.left - 4} y={y(yBottom)} textAnchor="end" fontSize={8} fill="#00ff9d" fillOpacity={0.5}>
           {yBottom}%
@@ -68,7 +69,7 @@ export default function CapProjectionChart({ trend }: { trend: CapTrend }) {
         {commitsToLimit !== null && (
           <line
             data-part="projection"
-            x1={x(last)} y1={y(latest)} x2={x(xMax)} y2={y(CAP_WARNING_PCT)}
+            x1={x(last)} y1={y(latest)} x2={x(xMax)} y2={y(limitPct)}
             stroke="#ff0080" strokeWidth={1.5} strokeDasharray="5 3"
           />
         )}

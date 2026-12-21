@@ -1,9 +1,10 @@
-import { memo, useContext, useMemo, useState } from 'react';
+import { memo, useContext, useMemo, useRef, useState } from 'react';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceLine } from 'recharts';
 import { REGRESSION_LIMIT_PCT, riseKey } from '../metrics';
 import { pointIndex, SYNC_ID } from '../chartSync';
 import HelpTip from './HelpTip';
 import { helpFor } from '../metricHelp';
+import { downloadChartPng, findChartSvg } from '../exportPng';
 import type { RelativeBase, SeriesRow } from '../metrics';
 import { formatFull, formatTick, timeTicks, zoneLabel } from '../timeAxis';
 import { exactNumber, formatChange, shortNumber } from '../numbers';
@@ -41,6 +42,8 @@ interface MetricChartProps {
   // Mark the points whose rise since the previous measurement is above the regression limit. The
   // rows must carry the rises (withRegressionMarks); without them nothing is marked.
   markers?: boolean;
+  // The regression limit the rows were marked with; defaults to REGRESSION_LIMIT_PCT.
+  regressionLimitPct?: number;
   // The rows are the sum over all functions, so a marker refers to the sum, not to one function.
   sum?: boolean;
   // The commit chosen for comparison, as an index into data; marked until it is released.
@@ -98,18 +101,18 @@ function pointDot(s: MetricSeries, markers: boolean, radius: number) {
 }
 
 // A short description of each series for screen readers, since the chart itself is an image.
-function textAlternative(data: SeriesRow[], s: MetricSeries, unit: Unit, settings: NumberSettings, bases?: Record<string, RelativeBase>, markers?: boolean, sum?: boolean, hidden = false): string {
+function textAlternative(data: SeriesRow[], s: MetricSeries, unit: Unit, settings: NumberSettings, bases?: Record<string, RelativeBase>, markers?: boolean, sum?: boolean, hidden = false, regressionLimitPct = REGRESSION_LIMIT_PCT): string {
   if (hidden) return `${s.name}: hidden from the chart.`;
-  return `${describe(data, s, unit, settings, bases)}${markers ? regressionText(data, s, sum) : ''}`;
+  return `${describe(data, s, unit, settings, bases)}${markers ? regressionText(data, s, sum, regressionLimitPct) : ''}`;
 }
 
-function regressionText(data: SeriesRow[], s: MetricSeries, sum?: boolean): string {
+function regressionText(data: SeriesRow[], s: MetricSeries, sum?: boolean, limitPct = REGRESSION_LIMIT_PCT): string {
   const rises = data.flatMap(row => {
     const rise = riseOf(row, s.key);
     return rise === null ? [] : [`${row.commit} ${percent(rise)}`];
   });
   if (rises.length === 0) return '';
-  return ` Rose by more than ${REGRESSION_LIMIT_PCT}% since the previous measurement${sum ? ' (the sum over all functions)' : ''}: ${rises.join(', ')}.`;
+  return ` Rose by more than ${limitPct}% since the previous measurement${sum ? ' (the sum over all functions)' : ''}: ${rises.join(', ')}.`;
 }
 
 function describe(data: SeriesRow[], s: MetricSeries, unit: Unit, settings: NumberSettings, bases?: Record<string, RelativeBase>): string {
@@ -125,10 +128,21 @@ function describe(data: SeriesRow[], s: MetricSeries, unit: Unit, settings: Numb
   return `${s.name}: ${exactNumber(first[s.key] as number, unit, settings.locale)} at ${first.commit}, ${exactNumber(last[s.key] as number, unit, settings.locale)} at ${last.commit}.`;
 }
 
-function MetricChart({ title, unit, data, series, bases, fitAxis, pinnedIndex, onHover, onPin, mode, chartId, onModeChange, markers = false, sum = false, times, commitNotes }: MetricChartProps) {
+function MetricChart({ title, unit, data, series, bases, fitAxis, pinnedIndex, onHover, onPin, mode, chartId, onModeChange, markers = false, sum = false, times, commitNotes, regressionLimitPct = REGRESSION_LIMIT_PCT }: MetricChartProps) {
   const settings = useContext(NumberSettingsContext);
   // The chart's units are the metrics' own: instructions, bytes or entries.
   const numberUnit = unit as Unit;
+  const sectionRef = useRef<HTMLElement>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
+  const handleDownload = () => {
+    const svg = findChartSvg(sectionRef.current);
+    if (!svg) {
+      setExportError('The chart is not ready to export.');
+      return;
+    }
+    setExportError(null);
+    downloadChartPng(svg, title, data).catch(() => setExportError('Could not save the chart as PNG.'));
+  };
   const timed = times !== undefined && times.length > 0;
   // Time mode: each row carries its time, and the axis gets ticks on whole hours, days or months.
   const rows = useMemo(() => (timed ? data.map((row, i) => ({ ...row, time: times[i] })) : data), [timed, data, times]);
@@ -184,10 +198,21 @@ function MetricChart({ title, unit, data, series, bases, fitAxis, pinnedIndex, o
   const marked = markers && data.some(row => series.some(s => riseOf(row, s.key) !== null));
 
   return (
-    <section className="p-6 bg-black/40 border-t border-[#00ff9d]/20" aria-label={title}>
+    <section ref={sectionRef} className="p-6 bg-black/40 border-t border-[#00ff9d]/20" aria-label={title}>
+      {exportError && <p role="alert" className="text-[10px] text-[#ff0080] uppercase mb-2">{exportError}</p>}
       <ChartFullscreen
         title={title}
         available={reported}
+        actions={reported && (
+          <button
+            type="button"
+            onClick={handleDownload}
+            className="glass-button px-2 py-1 text-[10px] uppercase tracking-widest whitespace-nowrap focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#00ff9d]"
+            aria-label={`Download ${title} chart as PNG`}
+          >
+            Download PNG
+          </button>
+        )}
         heading={
           <>
             {title}
@@ -348,7 +373,7 @@ function MetricChart({ title, unit, data, series, bases, fitAxis, pinnedIndex, o
           )}
           {marked && (
             <p className="text-[10px] text-[#00ff9d]/70 uppercase mt-2">
-              ◆ A diamond marks a rise of more than {REGRESSION_LIMIT_PCT}% since the previous measurement.
+              ◆ A diamond marks a rise of more than {regressionLimitPct}% since the previous measurement.
               {sum && ' With all functions selected, a marker refers to the sum over all functions, not to one function.'}
             </p>
           )}
@@ -356,7 +381,7 @@ function MetricChart({ title, unit, data, series, bases, fitAxis, pinnedIndex, o
             <p key={note} className={`${large ? 'text-xs' : 'text-[10px]'} text-[#00ff9d]/70 uppercase mt-2`}>{note}</p>
           ))}
           <ul className="sr-only" aria-label={`${title} summary`}>
-            {series.map(s => <li key={s.key}>{textAlternative(data, s, numberUnit, settings, bases, markers, sum, hidden.has(s.key))}</li>)}
+            {series.map(s => <li key={s.key}>{textAlternative(data, s, numberUnit, settings, bases, markers, sum, hidden.has(s.key), regressionLimitPct)}</li>)}
           </ul>
         </>
       ) : (

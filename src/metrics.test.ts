@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { Snapshot, SnapshotFunction } from './api';
-import { compareFunctionNames, comparisonRows, functionChanges, functionHistory, functionKey, functionSummaries, groupFunctionSummaries, detectRegressions, largestRegression, REGRESSION_LIMIT_PCT, riseKey, withRegressionMarks, heatMapRows, hasUsableMemory, MEMORY_KEY, memoryRows, memoryValue, METRIC_KEYS, metricValue, OTHER_KEY, STACK_NAMED, stackedSeries, toChartPoints, snapshotDetail, topMovers, toRelativePoints, summarizeNetworks, usableMemory, TREND_WINDOW } from './metrics';
+import { compareFunctionNames, comparisonRows, functionChanges, functionHistory, functionKey, functionStability, functionSummaries, groupFunctionSummaries, detectRegressions, largestRegression, regressionOffenders, MIN_STABILITY_MEASUREMENTS, REGRESSION_LIMIT_PCT, riseKey, STABILITY_WINDOW, withRegressionMarks, heatMapRows, hasUsableMemory, MEMORY_KEY, memoryRows, memoryValue, METRIC_KEYS, metricValue, OTHER_KEY, STACK_NAMED, stackedSeries, toChartPoints, snapshotDetail, topMovers, toRelativePoints, summarizeNetworks, usableMemory, TREND_WINDOW } from './metrics';
 import type { ChartPoint, FunctionRow, MetricKey, SeriesRow } from './metrics';
 
 function fn(name: string, overrides: Partial<SnapshotFunction> = {}): SnapshotFunction {
@@ -81,6 +81,7 @@ describe('functionHistory', () => {
     ], 'bump');
 
     expect(rows.map(r => r.commit)).toEqual(['aaaaaaa', 'bbbbbbb']);
+    expect(rows.map(r => r.commitSha)).toEqual(['aaaaaaa111', 'bbbbbbb222']);
     expect(rows[0].changePct.cpu_instructions).toBeNull();
     expect(rows[1].values.cpu_instructions).toBe(449005);
     expect(rows[1].changePct.cpu_instructions).toBeCloseTo(53.99, 2);
@@ -182,6 +183,44 @@ describe('summarizeNetworks', () => {
       { network: 'testnet', count: 2, lastGeneratedAt: '2026-08-03T10:00:00Z' },
       { network: 'mainnet', count: 1, lastGeneratedAt: '2026-08-02T10:00:00Z' },
     ]);
+  });
+});
+
+describe('regressionOffenders', () => {
+  const cpu = (value: number, name = 'mint') => fn(name, { cpu_instructions: value });
+
+  it('lists each offender with its regressed metrics, before and after, largest first', () => {
+    const offenders = regressionOffenders([
+      snapshot([cpu(291573), cpu(200, 'burn'), cpu(100, 'hold')]),
+      snapshot([cpu(449005), cpu(260, 'burn'), cpu(110, 'hold')]),
+    ]);
+
+    expect(offenders.map(o => [o.name, o.metrics.map(m => [m.key, m.before, m.after])])).toEqual([
+      ['mint', [['cpu_instructions', 291573, 449005]]],
+      ['burn', [['cpu_instructions', 200, 260]]],
+    ]);
+    expect(offenders[0].metrics[0].pctChange).toBeCloseTo(53.99, 2);
+    expect(offenders[1].metrics[0].pctChange).toBe(30);
+  });
+
+  it('includes non-CPU regressions and a rise from zero', () => {
+    const offenders = regressionOffenders([
+      snapshot([fn('mint', { cpu_instructions: 100, write_bytes: 0 })]),
+      snapshot([fn('mint', { cpu_instructions: 100, write_bytes: 50 })]),
+    ]);
+    expect(offenders).toEqual([
+      { name: 'mint', metrics: [{ key: 'write_bytes', before: 0, after: 50, pctChange: null }] },
+    ]);
+  });
+
+  it('has no offenders for a single snapshot or a rise of exactly 10%', () => {
+    expect(regressionOffenders([snapshot([cpu(100)])])).toEqual([]);
+    expect(regressionOffenders([snapshot([cpu(100)]), snapshot([cpu(110)])])).toEqual([]);
+  });
+
+  it('leaves out a name repeated in either snapshot', () => {
+    expect(regressionOffenders([snapshot([cpu(100)]), snapshot([cpu(100), cpu(900)])])).toEqual([]);
+    expect(regressionOffenders([snapshot([cpu(100), cpu(100)]), snapshot([cpu(900)])])).toEqual([]);
   });
 });
 
@@ -827,5 +866,88 @@ describe('snapshotDetail', () => {
   it('is null outside the history', () => {
     expect(snapshotDetail(history, 2)).toBeNull();
     expect(snapshotDetail(history, -1)).toBeNull();
+  });
+});
+
+describe('functionStability', () => {
+  const cpuHistory = (values: number[]) => values.map((cpu, i) => snapshotAt(`commit${String(i).padStart(2, '0')}`, [fn('mint', { cpu_instructions: cpu })]));
+
+  it('reports a function whose cost never changes', () => {
+    const stability = functionStability(cpuHistory([100, 100, 100, 100]), 'mint');
+    expect(stability).toMatchObject({
+      metric: 'cpu_instructions',
+      measurements: 4,
+      changes: 3,
+      changedCount: 0,
+      usualAbsPct: 0,
+      largestAbsPct: 0,
+      enough: true,
+    });
+    expect(stability.latest).toMatchObject({ pct: 0, absPct: 0, changed: false, compared: 2, smaller: 0, largerThanAll: false });
+  });
+
+  it('reports how often and how much a changing cost moves, and compares the latest change', () => {
+    // Changes: +10%, -10%, then +21.21% (105 to 120 is not used here: 100, 110, 99, 120).
+    const stability = functionStability(cpuHistory([100, 110, 99, 120]), 'mint');
+    expect(stability.changes).toBe(3);
+    expect(stability.changedCount).toBe(3);
+    expect(stability.usualAbsPct).toBeCloseTo(10, 5);
+    expect(stability.largestAbsPct).toBeCloseTo((21 / 99) * 100, 5);
+    expect(stability.latest?.pct).toBeCloseTo((21 / 99) * 100, 5);
+    expect(stability.latest).toMatchObject({ compared: 2, smaller: 2, largerThanAll: true });
+  });
+
+  it('compares the latest change with at most the last STABILITY_WINDOW earlier changes', () => {
+    // 22 measurements give 21 changes, the latest compared with the 20 before it.
+    const values = [...Array(STABILITY_WINDOW + 1).fill(100)];
+    values.push(...Array(20).fill(100));
+    values[values.length - 1] = 200;
+    const stability = functionStability(cpuHistory(values), 'mint');
+    expect(stability.measurements).toBe(STABILITY_WINDOW + 2);
+    expect(stability.changes).toBe(STABILITY_WINDOW + 1);
+    expect(stability.latest).toMatchObject({ pct: 100, compared: STABILITY_WINDOW, smaller: STABILITY_WINDOW, largerThanAll: true });
+
+    const smaller = functionStability(cpuHistory([100, 130, 100, 105]), 'mint');
+    expect(smaller.latest).toMatchObject({ largerThanAll: false, compared: 2, smaller: 0 });
+  });
+
+  it('says when there are too few measurements', () => {
+    expect(functionStability([], 'mint')).toMatchObject({ measurements: 0, enough: false, latest: null });
+    const two = functionStability(cpuHistory([100, 110]), 'mint');
+    expect(two.measurements).toBe(2);
+    expect(two.measurements).toBeLessThan(MIN_STABILITY_MEASUREMENTS);
+    expect(two.enough).toBe(false);
+    expect(two.latest?.pct).toBeCloseTo(10, 5);
+  });
+
+  it('never mixes measurements from different networks', () => {
+    const testnet = (commit: string, cpu: number) => snapshotAt(commit, [fn('mint', { cpu_instructions: cpu })]);
+    const mainnet = (commit: string, cpu: number) => ({ ...snapshotAt(commit, [fn('mint', { cpu_instructions: cpu })]), network: 'mainnet' });
+    // The latest measurement is on mainnet, so the testnet value of 5,000 is left out.
+    const stability = functionStability([
+      testnet('aaaaaaa', 100),
+      mainnet('bbbbbbb', 1000),
+      mainnet('ccccccc', 1100),
+      mainnet('ddddddd', 1100),
+    ], 'mint');
+    expect(stability.measurements).toBe(3);
+    expect(stability.changes).toBe(2);
+    expect(stability.changedCount).toBe(1);
+    expect(stability.latest).toMatchObject({ pct: 0, changed: false });
+  });
+
+  it('counts a change from 0 without a percentage, and uses the chosen metric', () => {
+    const fromZero = functionStability(cpuHistory([0, 0, 100]), 'mint');
+    expect(fromZero).toMatchObject({ measurements: 3, changes: 2, changedCount: 1, usualAbsPct: null, largestAbsPct: null, enough: true });
+    expect(fromZero.latest).toMatchObject({ pct: null, absPct: null, changed: true, compared: 0, smaller: 0, largerThanAll: false });
+
+    const bytes = functionStability([
+      snapshotAt('aaaaaaa', [fn('mint', { cpu_instructions: 100, read_bytes: 10 })]),
+      snapshotAt('bbbbbbb', [fn('mint', { cpu_instructions: 100, read_bytes: 15 })]),
+      snapshotAt('ccccccc', [fn('mint', { cpu_instructions: 100, read_bytes: 15 })]),
+    ], 'mint', 'read_bytes');
+    expect(bytes.metric).toBe('read_bytes');
+    expect(bytes.changedCount).toBe(1);
+    expect(bytes.latest?.pct).toBe(0);
   });
 });

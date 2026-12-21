@@ -10,6 +10,8 @@ lerna-debug.log*
 node_modules
 dist
 dist-ssr
+# Pictures and traces kept by npm run test:browser when a browser test fails
+/browser-test-results/
 # Invented histories from scripts/generate-history.ts
 /generated/
 *.local
