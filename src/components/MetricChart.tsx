@@ -6,7 +6,7 @@ import HelpTip from './HelpTip';
 import { helpFor } from '../metricHelp';
 import { downloadChartPng, findChartSvg } from '../exportPng';
 import type { RelativeBase, SeriesRow } from '../metrics';
-import { changeText, timeText } from '../tooltipChange';
+import { changeText, pointLabel } from '../tooltipChange';
 import type { TooltipChanges } from '../tooltipChange';
 import { formatFull, formatTick, timeTicks, zoneLabel } from '../timeAxis';
 import { exactNumber, formatChange, shortNumber } from '../numbers';
@@ -350,13 +350,15 @@ function MetricChart({ title, unit, data, series, bases, fitAxis, pinnedIndex, o
                     return `${shown} ◆ ${percent(rise)} since the previous measurement${sum ? ' (sum of all functions)' : ''}`;
                   }}
                   labelFormatter={(label, payload) => {
-                    const commit = timed ? payload?.[0]?.payload?.commit : String(label);
+                    const row = payload?.[0]?.payload as SeriesRow | undefined;
+                    const commit = timed ? row?.commit : String(label);
                     const note = typeof commit === 'string' ? commitNotes?.[commit] : undefined;
-                    const point = changesOf(payload?.[0]?.payload);
+                    const point = changesOf(row);
                     // With changes: the full commit and the snapshot's time, not only seven characters.
+                    // Without them, the row's own time (#63), so every chart says when it was measured.
                     const text = point
-                      ? `${point.commit || 'commit not recorded'} · ${timed ? formatFull(Number(label)) : timeText(point.generatedAt)}`
-                      : timed ? `${formatFull(Number(label))}${commit ? ` · ${commit}` : ''}` : String(label);
+                      ? timed ? `${point.commit || 'commit not recorded'} · ${formatFull(Number(label))}` : pointLabel(point.commit, point.generatedAt)
+                      : timed ? `${formatFull(Number(label))}${commit ? ` · ${commit}` : ''}` : row && 'generatedAt' in row ? pointLabel(String(label), row.generatedAt) : String(label);
                     return note !== undefined ? `${text}: ${note}` : text;
                   }}
                   cursor={{ stroke: 'color-mix(in srgb, var(--accent) 50%, transparent)', strokeWidth: 1, strokeDasharray: '4 4' }}
