@@ -1023,7 +1023,7 @@ describe('Dashboard App UI Component', () => {
       fireEvent.change(picker, { target: { value: name } });
       fireEvent.keyDown(picker, { key: 'Enter' });
     };
-    const chartTitles = () => screen.getAllByRole('region').map(r => r.getAttribute('aria-label')).filter(n => !/^(History of|History range|Functions|Function changes|Release summary|Top movers|Trend alerts|Heat map|Compare projects|Alert limits|Cost jumps)/.test(n ?? ''));
+    const chartTitles = () => screen.getAllByRole('region').map(r => r.getAttribute('aria-label')).filter(n => !/^(History of|History range|Functions|Function changes|Release summary|Top movers|Trend alerts|Heat map|Compare projects|Compare local snapshot|Alert limits|Cost jumps)/.test(n ?? ''));
 
     it('draws one chart per metric with the selected functions, and a history table for each', async () => {
       fetchHistory.mockResolvedValue(history);
@@ -1985,6 +1985,19 @@ describe('Dashboard App UI Component', () => {
       render(<App />);
       await screen.findByText('Resource use');
       expect(screen.queryByLabelText(/^NETWORK:/i)).not.toBeInTheDocument();
+    });
+
+    it('does not split the history on a snapshot from before core recorded its network', async () => {
+      fetchHistory.mockResolvedValue({
+        snapshots: [
+          { ...snapshot('o111111', [fn('mint', 100)]), network: 'testnet', generated_at: '' },
+          { ...snapshot('m111111', [fn('mint', 100)]), network: 'mainnet', generated_at: '2026-08-03T12:00:00Z' },
+        ],
+      });
+      render(<App />);
+      await screen.findByText('Resource use');
+      expect(screen.queryByLabelText(/^NETWORK:/i)).not.toBeInTheDocument();
+      expect(screen.queryByText(/on other networks hidden/i)).not.toBeInTheDocument();
     });
 
     it('hides snapshots without a recorded network once two networks are present', async () => {

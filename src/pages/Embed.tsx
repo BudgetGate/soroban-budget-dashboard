@@ -2,9 +2,10 @@ import { useEffect, useMemo, useState } from 'react';
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { fetchSnapshotHistory } from '../api';
 import type { Snapshot, SnapshotHistory } from '../api';
-import { METRIC_KEYS, METRIC_LABELS, summarizeNetworks, toChartPoints } from '../metrics';
+import { METRIC_KEYS, METRIC_LABELS, toChartPoints } from '../metrics';
 import type { MetricKey } from '../metrics';
 import { METRIC_UNITS, exactNumber, shortNumber } from '../numbers';
+import { networkView } from '../networks';
 
 // The read-only chart page (#196). Everything comes from the address:
 //   /embed.html?source=<history URL>&function=<name>[&metric=<metric>]
@@ -49,11 +50,7 @@ type LoadState =
 
 // The snapshots of one network, so values from different networks are never drawn together.
 function sameNetworkSnapshots(history: SnapshotHistory): Snapshot[] {
-  const recorded = history.snapshots.filter(snapshot => snapshot.network);
-  const groups = summarizeNetworks(recorded);
-  if (groups.length <= 1) return history.snapshots;
-  const network = groups[groups.length - 1].network;
-  return history.snapshots.filter(snapshot => snapshot.network === network);
+  return networkView(history.snapshots, null).snapshots;
 }
 
 const NUMBER_SETTINGS = { compact: true, kib: false, locale: 'en-US' };

@@ -1,8 +1,8 @@
 import { useState, useMemo, useCallback, useContext, useRef } from 'react';
-import { ChevronDown, Zap, Clock, FlaskConical, ScanSearch } from 'lucide-react';
-import type { SnapshotHistory } from '../api';
-import { githubRepoFromUrl } from '../api';
-import { comparisonRows, functionHistory, functionKey, functionSummaries, detectRegressions, regressionOffenders, hasUsableMemory, largestRegression, METRIC_LABELS, MAX_COMPARED, MEMORY_KEY, memoryRows, METRIC_KEYS, metricValue, snapshotDetail, snapshotNetwork, summarizeNetworks, toChartPoints, toRelativePoints, withRegressionMarks } from '../metrics';
+import { ArrowLeft, ChevronDown, Zap, Clock, FlaskConical, ScanSearch } from 'lucide-react';
+import type { GithubTag, SnapshotHistory } from '../api';
+import { fetchGithubTags, githubRepoFromUrl, resolveDataSource } from '../api';
+import { comparisonRows, functionHistory, functionKey, functionSummaries, detectRegressions, regressionOffenders, seriesChanges, hasUsableMemory, largestRegression, METRIC_LABELS, MAX_COMPARED, MEMORY_KEY, memoryRows, METRIC_KEYS, metricValue, snapshotDetail, toChartPoints, toRelativePoints, withRegressionMarks } from '../metrics';
 import type { ChartPoint, MetricKey, SeriesRow } from '../metrics';
 import { buildChartCsv, chartCsvFilename, CSV_METRIC_COLUMNS, CSV_METRIC_UNITS, triggerDownload } from '../export';
 import type { CsvColumn } from '../export';
@@ -11,6 +11,8 @@ import DownloadHistory from '../components/DownloadHistory';
 import RefreshFailed from '../components/RefreshFailed';
 import ErrorBoundary from '../components/ErrorBoundary';
 import CompareProjects from '../components/CompareProjects';
+import CompareLocalSnapshot from '../components/CompareLocalSnapshot';
+import HistoryIndexView from '../components/HistoryIndexView';
 import HistoryRange from '../components/HistoryRange';
 import type { IndexRange } from '../components/HistoryRange';
 import MetricChart from '../components/MetricChart';
@@ -49,6 +51,7 @@ import { capRuleApplies, findTrends } from '../trends';
 import { clearRecentSources, forgetRecentSource, loadRecentSources, rememberRecentSource } from '../recentSources';
 import { CHART_GUIDE_URL } from '../docsLinks';
 import { notMeasured } from '../historyFile';
+import { safeSource } from '../dataDetails';
 import { historyOrderInfo } from '../snapshotOrder';
 import { useHistory } from '../useHistory';
 import ChangeControls from '../components/ChangeControls';
@@ -59,6 +62,7 @@ import { useNotes } from '../useNotes';
 import { shortCommit } from '../notes';
 import CommitNotes from '../components/CommitNotes';
 import { usePageTitle } from '../usePageTitle';
+import { sourceName } from '../pageTitle';
 import type { PageState } from '../pageTitle';
 import type { FetchInfo, HistoryState } from '../useHistory';
 import type { MetricSeries } from '../components/MetricChart';
@@ -66,6 +70,8 @@ import type { ExportContext } from '../tableExport';
 import AxisModeSwitch from '../components/AxisModeSwitch';
 import { DEFAULT_AXIS_MODE, loadAxisModes, saveAxisModes } from '../axis';
 import type { AxisMode, AxisModes } from '../axis';
+import { networkView } from '../networks';
+import type { TooltipChanges } from '../tooltipChange';
 
 // Defined once so the charts' props stay identical between renders (see MetricChart).
 const CPU_SERIES: MetricSeries[] = [{ key: 'cpu_instructions', name: 'CPU instructions', color: '#00ff9d' }];
@@ -141,22 +147,12 @@ interface HistoryViewProps {
 
 // The loaded history, which has at least one snapshot.
 function HistoryView({ history, fetchInfo, selection: requestedSelection, onSelectionChange, range, onRangeChange, relative, onRelativeChange, markers, onMarkersChange, timeAxis, onTimeAxisChange, axisModes, onAxisModesChange, sourceKey, selectedNetwork, onSelectNetwork, source, thresholds }: HistoryViewProps) {
-  // Only recorded networks are offered: a snapshot without one (written before core recorded it)
+  // Only known networks are offered, by core's rule (#114): a snapshot whose network is unknown
   // does not split the history, and with two or more networks it is hidden, since it cannot be placed.
-  const recorded = useMemo(() => history.snapshots.filter(s => s.network), [history.snapshots]);
-  const networkGroups = useMemo(() => summarizeNetworks(recorded), [recorded]);
-  const defaultNetwork = snapshotNetwork(recorded[recorded.length - 1] ?? history.snapshots[history.snapshots.length - 1]);
-  const activeNetwork = selectedNetwork !== null && networkGroups.some(g => g.network === selectedNetwork)
-    ? selectedNetwork
-    : defaultNetwork;
   // With more than one network, only the chosen network's snapshots are shown and compared (#116).
-  const snapshots = useMemo(
-    () => (networkGroups.length > 1
-      ? history.snapshots.filter(s => s.network === activeNetwork)
-      : history.snapshots),
-    [history.snapshots, networkGroups.length, activeNetwork]
-  );
-  const omittedCount = history.snapshots.length - snapshots.length;
+  const view = useMemo(() => networkView(history.snapshots, selectedNetwork), [history.snapshots, selectedNetwork]);
+  const { snapshots, groups: networkGroups, omitted: omittedCount } = view;
+  const activeNetwork = view.active ?? '';
   // An <option> holds text only, so the network list formats its times here, as <Time> would.
   const timeSettings = useContext(TimeSettingsContext);
   const now = Date.now();
@@ -207,6 +203,27 @@ function HistoryView({ history, fetchInfo, selection: requestedSelection, onSele
     () => (selectedFunction !== null ? toChartPoints(chartSnapshots, selectedFunction, selectedFunction === 'all' ? excluded : undefined) : []),
     [chartSnapshots, selectedFunction, excluded]
   );
+  // The tooltip's changes for each chart row (#125), taken over the whole history as the tables do,
+  // so the first point of a section still has its previous measurement.
+  const snapshotIndex = useMemo(() => new Map(snapshots.map((snapshot, i) => [snapshot, i])), [snapshots]);
+  const tooltipChanges = useMemo((): (TooltipChanges | undefined)[] | undefined => {
+    if (selectedFunction === null) return undefined;
+    const all = seriesChanges(snapshots, selectedFunction, selectedFunction === 'all' ? excluded : undefined);
+    return chartSnapshots.map(snapshot => {
+      const point = all[snapshotIndex.get(snapshot) ?? -1];
+      return point && { commit: point.commit, generatedAt: point.generatedAt, series: point.metrics };
+    });
+  }, [snapshots, snapshotIndex, chartSnapshots, selectedFunction, excluded]);
+  // The same for compared functions: one entry per metric, keyed by each function's series key.
+  const comparedChanges = useMemo(() => {
+    if (selectedFunction !== null) return undefined;
+    const byName = selection.map(name => ({ key: functionKey(name), changes: seriesChanges(snapshots, name) }));
+    return Object.fromEntries(METRIC_KEYS.map(metric => [metric, chartSnapshots.map((snapshot): TooltipChanges | undefined => {
+      const i = snapshotIndex.get(snapshot);
+      if (i === undefined) return undefined;
+      return { commit: snapshot.commit_sha, generatedAt: snapshot.generated_at, series: Object.fromEntries(byName.map(f => [f.key, f.changes[i].metrics[metric]])) };
+    })])) as Record<MetricKey, (TooltipChanges | undefined)[]>;
+  }, [snapshots, snapshotIndex, chartSnapshots, selectedFunction, selection]);
   const toggleIncluded = (name: string) =>
     setLeftOut(current => (current.includes(name) ? current.filter(n => n !== name) : [...current, name]));
   const comparison = useMemo(() => {
@@ -266,6 +283,38 @@ function HistoryView({ history, fetchInfo, selection: requestedSelection, onSele
   const regression = useMemo(() => detectRegressions(snapshots, thresholds.regressionLimitPct), [snapshots, thresholds.regressionLimitPct]);
   const offenders = useMemo(() => regressionOffenders(snapshots, thresholds.regressionLimitPct), [snapshots, thresholds.regressionLimitPct]);
   const repo = useMemo(() => githubRepoFromUrl(source), [source]);
+  // Release tags (#137): nothing is requested from GitHub until the reader presses the button.
+  const [releaseStatus, setReleaseStatus] = useState<'idle' | 'loading' | 'ready' | 'failed'>('idle');
+  const [releaseTags, setReleaseTags] = useState<GithubTag[]>([]);
+  const [releaseError, setReleaseError] = useState('');
+  const loadReleases = () => {
+    if (!repo || releaseStatus === 'loading') return;
+    setReleaseStatus('loading');
+    setReleaseError('');
+    fetchGithubTags(repo.owner, repo.repo).then(
+      tags => { setReleaseTags(tags); setReleaseStatus('ready'); },
+      (error: unknown) => {
+        setReleaseStatus('failed');
+        setReleaseError(error instanceof Error ? error.message : String(error));
+      },
+    );
+  };
+  const releaseLines = useMemo(() => {
+    const grouped = new Map<string, { commit: string; names: string[] }>();
+    for (const snapshot of snapshots) {
+      const sha = snapshot.commit_sha.toLowerCase();
+      if (sha === '') continue;
+      const commit = snapshot.commit_sha.substring(0, 7);
+      for (const tag of releaseTags) {
+        const tagCommit = tag.commit.toLowerCase();
+        if (!tagCommit.startsWith(sha) && !sha.startsWith(tagCommit)) continue;
+        const existing = grouped.get(commit);
+        if (existing) existing.names.push(tag.name);
+        else grouped.set(commit, { commit, names: [tag.name] });
+      }
+    }
+    return [...grouped.values()];
+  }, [releaseTags, snapshots]);
 
   // The CSV holds the absolute values of the charted snapshots for the current selection:
   // one column per metric, or per function and metric when functions are compared.
@@ -421,6 +470,12 @@ function HistoryView({ history, fetchInfo, selection: requestedSelection, onSele
       )}
 
       {snapshots.length === 1 && <SingleSnapshotGuide snapshot={snapshots[0]} />}
+
+      {source && (
+        <p role="status" aria-label="Loaded data source" className="text-[10px] text-[#00ff9d]/60 uppercase mb-4 break-all">
+          Loaded from <span className="normal-case">{safeSource(source)}</span>
+        </p>
+      )}
 
       {fetchInfo && (
         <p role="status" aria-label="Fetch time" className="text-[10px] text-[#00ff9d]/60 uppercase mb-4 flex items-center gap-2">
@@ -653,6 +708,16 @@ function HistoryView({ history, fetchInfo, selection: requestedSelection, onSele
               >
                 Regression markers
               </button>
+              {repo && (
+                <button
+                  type="button"
+                  onClick={loadReleases}
+                  disabled={releaseStatus === 'loading'}
+                  className="glass-button px-3 py-2 text-xs uppercase disabled:opacity-60"
+                >
+                  {releaseStatus === 'loading' ? 'Loading tags...' : releaseStatus === 'ready' ? 'Reload release tags' : 'Load release tags'}
+                </button>
+              )}
               {!relative && (
                 <div className="ml-auto flex flex-wrap items-center justify-end gap-3">
                   <span className="text-xs text-[#00ff9d] font-bold uppercase tracking-widest">Vertical axis, all charts:</span>
@@ -674,6 +739,16 @@ function HistoryView({ history, fetchInfo, selection: requestedSelection, onSele
                 </button>
               ))}
             </div>
+            {releaseStatus === 'failed' && (
+              <p role="alert" className="px-6 pt-2 text-[10px] text-[#ff0080] uppercase">
+                {releaseError} The charts are unchanged.
+              </p>
+            )}
+            {releaseLines.length > 0 && (
+              <p role="status" aria-label="Release markers" className="px-6 pt-2 text-[10px] text-[#ffd400] uppercase break-words">
+                Release tags on these charts: {releaseLines.map(r => `${r.names.join(', ')} (${r.commit})`).join('; ')}.
+              </p>
+            )}
             {timeAxis && timed.skipped > 0 && (
               <p role="note" aria-label="Snapshots left out" className="px-6 pt-2 text-[10px] text-[#ff0080] uppercase">
                 {timed.snapshots.length === 0
@@ -702,13 +777,13 @@ function HistoryView({ history, fetchInfo, selection: requestedSelection, onSele
         {selectedFunction === null ? (
           comparison.map(c => (
             <ErrorBoundary key={c.key} level="section" sectionName={`${c.title} chart`} resetKey={history}>
-              <MetricChart title={c.title} unit={c.unit} data={c.data} series={c.series} bases={c.bases} fitAxis={zoomed} pinnedIndex={chartPinned} onHover={hoverChart} onPin={pinChart} chartId={c.key} mode={axisModes[c.key]} onModeChange={changeAxisMode} markers={markers} regressionLimitPct={thresholds.regressionLimitPct} times={chartTimes} commitNotes={notes} />
+              <MetricChart title={c.title} unit={c.unit} data={c.data} series={c.series} bases={c.bases} fitAxis={zoomed} pinnedIndex={chartPinned} onHover={hoverChart} onPin={pinChart} chartId={c.key} mode={axisModes[c.key]} onModeChange={changeAxisMode} markers={markers} regressionLimitPct={thresholds.regressionLimitPct} times={chartTimes} commitNotes={notes} releases={releaseLines} changes={comparedChanges?.[c.key]} />
             </ErrorBoundary>
           ))
         ) : stacked ? (
           COMPARE_METRICS.map(m => (
             <ErrorBoundary key={m.key} level="section" sectionName={`${m.title} chart`} resetKey={history}>
-              <StackedChart title={m.title} unit={m.unit} metric={m.key} snapshots={visibleSnapshots} pinnedIndex={chartPinned} onHover={hoverChart} onPin={pinChart} />
+              <StackedChart title={m.title} unit={m.unit} metric={m.key} snapshots={visibleSnapshots} pinnedIndex={chartPinned} onHover={hoverChart} onPin={pinChart} releases={releaseLines} />
             </ErrorBoundary>
           ))
         ) : (
@@ -725,6 +800,8 @@ function HistoryView({ history, fetchInfo, selection: requestedSelection, onSele
               times={chartTimes}
               markers={markers}
               sum={selectedFunction === 'all'}
+              releases={releaseLines}
+              changes={tooltipChanges}
               pinnedIndex={chartPinned}
               onHover={hoverChart}
               onPin={pinChart}
@@ -746,6 +823,8 @@ function HistoryView({ history, fetchInfo, selection: requestedSelection, onSele
               times={chartTimes}
               markers={markers}
               sum={selectedFunction === 'all'}
+              releases={releaseLines}
+              changes={tooltipChanges}
               pinnedIndex={chartPinned}
               onHover={hoverChart}
               onPin={pinChart}
@@ -767,6 +846,8 @@ function HistoryView({ history, fetchInfo, selection: requestedSelection, onSele
               times={chartTimes}
               markers={markers}
               sum={selectedFunction === 'all'}
+              releases={releaseLines}
+              changes={tooltipChanges}
               pinnedIndex={chartPinned}
               onHover={hoverChart}
               onPin={pinChart}
@@ -793,6 +874,7 @@ function HistoryView({ history, fetchInfo, selection: requestedSelection, onSele
               onPin={pinChart}
               chartId="memory"
               times={chartTimes}
+              releases={releaseLines}
               mode={axisModes.memory}
               onModeChange={changeAxisMode}
             />
@@ -857,7 +939,16 @@ function HistoryView({ history, fetchInfo, selection: requestedSelection, onSele
 }
 
 function Dashboard() {
-  const { source, state, refresh, load } = useHistory();
+  const { source, state, refresh, load, progress } = useHistory();
+  // The address that is really loaded, e.g. github://owner/repo/budgetgate-history/history.json
+  // when the reader typed owner/repo (#99). An invalid source stays as typed until the error shows.
+  const resolvedSource = useMemo(() => {
+    try {
+      return resolveDataSource(source);
+    } catch {
+      return source;
+    }
+  }, [source]);
   // Kept here, so the selection survives loading another source.
   const [selection, setSelection] = useState<string[]>([]);
   // The section the charts show and the history it was chosen on. Any other history, from another
@@ -903,17 +994,29 @@ function Dashboard() {
   );
   // Another source shows the whole history and its newest network; reloading the same source keeps
   // the range until new data arrives (the range belongs to the history it was chosen on).
-  const applySource = useCallback((next: string) => {
+  const [indexSource, setIndexSource] = useState<string | null>(null);
+  const applySource = useCallback((next: string, keepIndex = false) => {
     if (next !== source) {
       setRange(null);
       setSelectedNetwork(null);
     }
+    if (!keepIndex) setIndexSource(null);
     load(next);
   }, [source, load]);
 
+  // The index a contract was opened from, so the reader can go back to its overview. Loading any
+  // other source from the address bar clears it, so the button only appears for that contract.
+  const openIndexedContract = useCallback((contractSource: string) => {
+    setIndexSource(source);
+    applySource(contractSource, true);
+  }, [source, applySource]);
+  const backToIndex = useCallback(() => {
+    if (indexSource) applySource(indexSource);
+  }, [indexSource, applySource]);
+
   // Sources that loaded, kept in this browser only. A source is remembered once it loads.
   const [recentSources, setRecentSources] = useState<string[]>(() => loadRecentSources());
-  const loaded = state.status === 'ready' || state.status === 'empty';
+  const loaded = state.status === 'ready' || state.status === 'empty' || state.status === 'index';
   const [rememberedSource, setRememberedSource] = useState('');
   if (source && loaded && rememberedSource !== source) {
     setRememberedSource(source);
@@ -955,36 +1058,34 @@ function Dashboard() {
   const pageState = useMemo((): PageState => {
     switch (state.status) {
       case 'ready': {
-        // The snapshots the card reads: with two or more recorded networks, only the chosen one's (#212).
-        const all = state.history.snapshots;
-        const recorded = all.filter(sn => sn.network);
-        const groups = summarizeNetworks(recorded);
-        const active = selectedNetwork !== null && groups.some(g => g.network === selectedNetwork)
-          ? selectedNetwork
-          : snapshotNetwork(recorded[recorded.length - 1] ?? all[all.length - 1]);
-        const snapshots = groups.length > 1 ? all.filter(sn => sn.network === active) : all;
+        // The snapshots the card reads: with two or more known networks, only the chosen one's (#212).
+        const { snapshots } = networkView(state.history.snapshots, selectedNetwork);
         if (snapshots.length < 2) return 'one-snapshot';
         return detectRegressions(snapshots, thresholds.regressionLimitPct).hasRegression ? 'regression' : 'clear';
       }
+      case 'index': return 'clear';
       case 'empty': return 'empty';
       case 'rate-limited': return 'rate-limited';
       case 'failed': return 'failed';
       case 'loading': return 'loading';
     }
   }, [state, selectedNetwork, thresholds.regressionLimitPct]);
-  usePageTitle(pageState, source, selection, refresh?.status === 'refreshing');
+  usePageTitle(pageState, resolvedSource, selection, refresh?.status === 'refreshing');
 
   const content = (current: HistoryState) => {
     switch (current.status) {
-      case 'loading': return <LoadingScreen />;
+      case 'loading': return <LoadingScreen progress={progress} />;
       case 'rate-limited': return <RateLimitedScreen error={current.error} />;
       case 'failed': return <ErrorScreen error={current.error} />;
       case 'empty': return <EmptyScreen />;
+      case 'index': return (
+        <HistoryIndexView index={current.index} contracts={current.contracts} onOpen={openIndexedContract} />
+      );
       case 'ready': return (
         <HistoryView
           history={current.history}
           fetchInfo={current.fetchInfo}
-          source={source}
+          source={resolvedSource}
           selection={selection}
           onSelectionChange={setSelection}
           sourceKey={source || 'sample-data'}
@@ -1016,8 +1117,21 @@ function Dashboard() {
           <TimeControls settings={timeSettings} onChange={changeTimeSettings} />
           <ThresholdSettings thresholds={thresholds} onChange={changeThresholds} />
           {refresh?.status === 'failed' && <RefreshFailed refresh={refresh} />}
+          {indexSource && source !== indexSource && (
+            <button
+              type="button"
+              onClick={backToIndex}
+              className="glass-button px-4 py-2 flex items-center gap-2 text-xs uppercase"
+            >
+              <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+              All histories ({sourceName(indexSource)})
+            </button>
+          )}
           {content(state)}
           {/* Its own source, state and error boundary, so a failure on one side leaves the other alone. */}
+          <ErrorBoundary level="section" sectionName="Local snapshot comparison">
+            <CompareLocalSnapshot history={state.status === 'ready' ? state.history : null} />
+          </ErrorBoundary>
           <ErrorBoundary level="section" sectionName="Project comparison">
             <CompareProjects source={source} state={state} />
           </ErrorBoundary>
