@@ -31,6 +31,7 @@ function sideStatus(state: HistoryState | null, t: Translate): string | null {
     case 'empty': return t('compare.noSnapshots');
     case 'rate-limited': return t('compare.couldNotLoad', { message: state.error.message });
     case 'failed': return t('compare.couldNotLoad', { message: state.error.message });
+    case 'index': return 'This source is an index of histories.';
     case 'ready': return null;
   }
 }

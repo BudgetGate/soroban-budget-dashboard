@@ -1,5 +1,5 @@
 import { useState, useMemo, useCallback, useContext, useRef } from 'react';
-import { ChevronDown, Zap, Clock, FlaskConical, ScanSearch } from 'lucide-react';
+import { ArrowLeft, ChevronDown, Zap, Clock, FlaskConical, ScanSearch } from 'lucide-react';
 import type { GithubTag, SnapshotHistory } from '../api';
 import { fetchGithubTags, githubRepoFromUrl, resolveDataSource } from '../api';
 import { comparisonRows, functionHistory, functionKey, functionSummaries, detectRegressions, regressionOffenders, seriesChanges, hasUsableMemory, largestRegression, METRIC_LABELS, MAX_COMPARED, MEMORY_KEY, memoryRows, METRIC_KEYS, metricValue, snapshotDetail, toChartPoints, toRelativePoints, withRegressionMarks } from '../metrics';
@@ -11,6 +11,7 @@ import DownloadHistory from '../components/DownloadHistory';
 import RefreshFailed from '../components/RefreshFailed';
 import ErrorBoundary from '../components/ErrorBoundary';
 import CompareProjects from '../components/CompareProjects';
+import HistoryIndexView from '../components/HistoryIndexView';
 import HistoryRange from '../components/HistoryRange';
 import type { IndexRange } from '../components/HistoryRange';
 import MetricChart from '../components/MetricChart';
@@ -60,6 +61,7 @@ import { useNotes } from '../useNotes';
 import { shortCommit } from '../notes';
 import CommitNotes from '../components/CommitNotes';
 import { usePageTitle } from '../usePageTitle';
+import { sourceName } from '../pageTitle';
 import type { PageState } from '../pageTitle';
 import type { FetchInfo, HistoryState } from '../useHistory';
 import type { MetricSeries } from '../components/MetricChart';
@@ -1001,17 +1003,29 @@ function Dashboard() {
   );
   // Another source shows the whole history and its newest network; reloading the same source keeps
   // the range until new data arrives (the range belongs to the history it was chosen on).
-  const applySource = useCallback((next: string) => {
+  const [indexSource, setIndexSource] = useState<string | null>(null);
+  const applySource = useCallback((next: string, keepIndex = false) => {
     if (next !== source) {
       setRange(null);
       setSelectedNetwork(null);
     }
+    if (!keepIndex) setIndexSource(null);
     load(next);
   }, [source, load]);
 
+  // The index a contract was opened from, so the reader can go back to its overview. Loading any
+  // other source from the address bar clears it, so the button only appears for that contract.
+  const openIndexedContract = useCallback((contractSource: string) => {
+    setIndexSource(source);
+    applySource(contractSource, true);
+  }, [source, applySource]);
+  const backToIndex = useCallback(() => {
+    if (indexSource) applySource(indexSource);
+  }, [indexSource, applySource]);
+
   // Sources that loaded, kept in this browser only. A source is remembered once it loads.
   const [recentSources, setRecentSources] = useState<string[]>(() => loadRecentSources());
-  const loaded = state.status === 'ready' || state.status === 'empty';
+  const loaded = state.status === 'ready' || state.status === 'empty' || state.status === 'index';
   const [rememberedSource, setRememberedSource] = useState('');
   if (source && loaded && rememberedSource !== source) {
     setRememberedSource(source);
@@ -1058,6 +1072,7 @@ function Dashboard() {
         if (snapshots.length < 2) return 'one-snapshot';
         return detectRegressions(snapshots, thresholds.regressionLimitPct).hasRegression ? 'regression' : 'clear';
       }
+      case 'index': return 'clear';
       case 'empty': return 'empty';
       case 'rate-limited': return 'rate-limited';
       case 'failed': return 'failed';
@@ -1072,6 +1087,9 @@ function Dashboard() {
       case 'rate-limited': return <RateLimitedScreen error={current.error} />;
       case 'failed': return <ErrorScreen error={current.error} />;
       case 'empty': return <EmptyScreen />;
+      case 'index': return (
+        <HistoryIndexView index={current.index} contracts={current.contracts} onOpen={openIndexedContract} />
+      );
       case 'ready': return (
         <HistoryView
           history={current.history}
@@ -1108,6 +1126,16 @@ function Dashboard() {
           <TimeControls settings={timeSettings} onChange={changeTimeSettings} />
           <ThresholdSettings thresholds={thresholds} onChange={changeThresholds} />
           {refresh?.status === 'failed' && <RefreshFailed refresh={refresh} />}
+          {indexSource && source !== indexSource && (
+            <button
+              type="button"
+              onClick={backToIndex}
+              className="glass-button px-4 py-2 flex items-center gap-2 text-xs uppercase"
+            >
+              <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+              All histories ({sourceName(indexSource)})
+            </button>
+          )}
           {content(state)}
           {/* Its own source, state and error boundary, so a failure on one side leaves the other alone. */}
           <ErrorBoundary level="section" sectionName={t('dashboard.projectComparison')}>
