@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { fetchSnapshotHistory, githubFetchInfo, RateLimitError, resolveDataSource, subscribeHistoryProgress } from './api';
-import type { LoadProgress, SnapshotHistory } from './api';
+import { fetchHistorySet, fetchSnapshotHistory, githubFetchInfo, isIndexSource, RateLimitError, resolveDataSource, subscribeHistoryProgress } from './api';
+import type { ContractLoad, FetchInfo, HistoryIndex, HistorySet, LoadProgress, SnapshotHistory } from './api';
 
 export type { FetchInfo } from './api';
 
@@ -29,7 +29,11 @@ function fetchInfoFor(source: string): FetchInfo | null {
   return source.startsWith('github://') ? githubFetchInfo(source) : null;
 }
 
-function loadedState(source: string, history: SnapshotHistory): HistoryState {
+function loadedState(source: string, result: HistorySet): HistoryState {
+  if (result.kind === 'index') {
+    return { status: 'index', index: result.index, contracts: result.contracts, fetchInfo: fetchInfoFor(source) };
+  }
+  const { history } = result;
   if (history.snapshots.length === 0) return { status: 'empty' };
   let resolved = source;
   try {
@@ -81,8 +85,11 @@ function useHistoryRequest(initial: { source: string } | null) {
     const unsubscribe = subscribeHistoryProgress((source, received, total) => {
       if (current && source === expected) setProgress({ received, total });
     });
-    fetchSnapshotHistory(request.source).then(
-      history => finish(loadedState(request.source, history)),
+    const loadPromise = isIndexSource(request.source)
+      ? fetchHistorySet(request.source)
+      : fetchSnapshotHistory(request.source).then(history => ({ kind: 'history' as const, history }));
+    loadPromise.then(
+      result => finish(loadedState(request.source, result)),
       (error: unknown) => finish(failedState(error)),
     );
     return () => { current = false; unsubscribe(); };

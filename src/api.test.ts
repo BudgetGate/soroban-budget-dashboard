@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { clearGithubCache, fetchGithubTags, fetchSnapshotHistory, githubFetchInfo, githubRepoFromUrl, MAX_HISTORY_BYTES, maxAgeSeconds, parseDataSource, parseHistory, rateLimitFrom, RateLimitError, resolveDataSource, subscribeHistoryProgress } from './api';
+import { clearGithubCache, fetchGithubTags, fetchHistorySet, fetchSnapshotHistory, githubFetchInfo, githubRepoFromUrl, isIndexSource, MAX_HISTORY_BYTES, maxAgeSeconds, parseDataSource, parseHistory, parseHistoryIndex, rateLimitFrom, RateLimitError, resolveDataSource, resolveIndexEntryPath, subscribeHistoryProgress } from './api';
 import { historyOrderInfo } from './snapshotOrder';
 
 // Stands in for the network on github:// reads; a response body can be read only once, so each
