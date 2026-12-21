@@ -155,19 +155,13 @@
     outline-offset: -2px;
   }
 
-  /* The first tab stop (#56): out of sight until it is focused, then at the top left. */
+  /* The first tab stop (#56): out of sight until it is focused, then at the top left. Its look
+     comes from utility classes in Dashboard.tsx. */
   .skip-link {
     position: absolute;
     top: 1rem;
     left: 1rem;
     z-index: 60;
-    padding: 0.75rem 1rem;
-    background: var(--surface);
-    color: var(--accent);
-    border: 2px solid var(--accent);
-    font-weight: bold;
-    text-transform: uppercase;
-    letter-spacing: 0.1em;
     transform: translateY(-300%);
   }
 

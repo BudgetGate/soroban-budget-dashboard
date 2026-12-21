@@ -1156,7 +1156,7 @@ function Dashboard() {
 
   return (
     <div className="min-h-screen p-4 md:p-8 relative z-10 selection:bg-accent selection:text-on-accent">
-      <a href="#main-content" className="skip-link" data-print="hide" onClick={skipToContent}>{t('nav.skip')}</a>
+      <a href="#main-content" className="skip-link bg-surface text-accent border-2 border-accent px-4 py-3 font-bold uppercase tracking-widest" data-print="hide" onClick={skipToContent}>{t('nav.skip')}</a>
       <Header onApplySource={applySource} recentSources={recentSources} onRemoveRecent={removeRecent} onClearRecent={clearRecent} onShowShortcuts={() => setHelpOpen(true)} refreshing={refresh?.status === 'refreshing'} />
       {helpOpen && <ShortcutsHelp enabled={shortcutsEnabled} onEnabledChange={changeShortcutsEnabled} onClose={() => setHelpOpen(false)} />}
 
