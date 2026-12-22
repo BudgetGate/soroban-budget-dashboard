@@ -78,7 +78,7 @@ function SourceForm({ onApply, recentSources, onRemoveRecent, onClearRecent, ref
           aria-autocomplete="list"
           aria-activedescendant={recentListOpen && activeRecent >= 0 ? `recent-source-${activeRecent}` : undefined}
           autoComplete="off"
-          className="bg-transparent px-4 py-3 outline-none text-xs w-full text-accent placeholder:text-accent/30 font-mono"
+          className="focus-inset bg-transparent px-4 py-3 outline-none text-xs w-full text-accent placeholder:text-accent/30 font-mono"
           value={url}
           onChange={(e) => setUrl(e.target.value)}
           onFocus={() => {
@@ -98,7 +98,7 @@ function SourceForm({ onApply, recentSources, onRemoveRecent, onClearRecent, ref
             const loaded = onApply(url);
             if (typeof loaded === 'string' && loaded !== url) setUrl(loaded);
           }}
-          className="glass-button px-4 py-3 flex items-center justify-center font-medium border-l border-accent/40"
+          className="focus-inset glass-button px-4 py-3 flex items-center justify-center font-medium border-l border-accent/40"
           aria-label={t('source.refresh')}
         >
           <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />
