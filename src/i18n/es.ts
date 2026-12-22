@@ -1,3 +1,5 @@
+import { privacyEs } from './privacy';
+
 // Spanish texts. Keys follow en.ts; a test lists any key that is missing here.
 const es: Record<string, string> = {
   'language.label': 'Idioma',
@@ -394,6 +396,7 @@ const es: Record<string, string> = {
   'details.copied': 'Copiado.',
   'details.copyBlocked': 'Este navegador bloqueó la copia: selecciona el texto de abajo y cópialo.',
   'details.textAria': 'Detalles de los datos como texto',
+  ...privacyEs,
 };
 
 export default es;

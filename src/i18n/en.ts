@@ -1,3 +1,5 @@
+import { privacyEn } from './privacy';
+
 const en = {
   'language.label': 'Language',
   'language.en': 'English',
@@ -393,6 +395,7 @@ const en = {
   'details.copied': 'Copied.',
   'details.copyBlocked': 'This browser blocked copying: select the text below and copy it.',
   'details.textAria': 'Data details as text',
+  ...privacyEn,
 } as const;
 
 export default en;

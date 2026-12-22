@@ -26,6 +26,7 @@ import { useI18n } from '../i18n';
 import type { Translate } from '../i18n';
 import { nextSort, parseStoredSort, sortHistoryRows, sortSummaries } from '../tableSort';
 import type { HistorySortKey, MetricSortBy, SortSpec, SortState, SummarySortKey } from '../tableSort';
+import { canStoreMutes } from '../mutedAlerts';
 
 const NOT_IN_LATEST = 'not in latest snapshot';
 const NOT_IN_SNAPSHOT = 'Not in this snapshot';
@@ -663,6 +664,8 @@ function FunctionsTableView({ summaries, onSelect, sourceKey, repo, context, sho
       ? (value as '' | FunctionGroupSeparator)
       : '';
     setChoice({ sourceKey, separator: next });
+    // The key holds the address, so an address that may carry a token is not stored.
+    if (!canStoreMutes(sourceKey)) return;
     try {
       window.localStorage.setItem(groupingStorageKey(sourceKey), next);
     } catch {
