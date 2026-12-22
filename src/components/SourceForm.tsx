@@ -5,6 +5,8 @@ import { useI18n } from '../i18n';
 import { sourceHint } from '../sourceHint';
 
 interface SourceFormProps {
+  // The source the page opened with, '' for the sample data.
+  initialUrl: string;
   // Returns the address that is loaded; a page link is shown as the file address it became (#100).
   onApply: (url: string) => string | void;
   // Sources that loaded before, newest first; offered as a list when the field has focus.
@@ -18,9 +20,9 @@ interface SourceFormProps {
 }
 
 // Keeps the URL being typed to itself, so typing re-renders nothing but this form.
-function SourceForm({ onApply, recentSources, onRemoveRecent, onClearRecent, refreshing, onLocalFile }: SourceFormProps) {
+function SourceForm({ initialUrl, onApply, recentSources, onRemoveRecent, onClearRecent, refreshing, onLocalFile }: SourceFormProps) {
   const { t } = useI18n();
-  const [url, setUrl] = useState('');
+  const [url, setUrl] = useState(initialUrl);
   const [recentOpen, setRecentOpen] = useState(false);
   const [activeRecent, setActiveRecent] = useState(-1);
   const [hint, setHint] = useState<ReturnType<typeof sourceHint> | null>(null);

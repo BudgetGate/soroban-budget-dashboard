@@ -7,6 +7,7 @@ import { LANGUAGES } from '../i18n/core';
 import type { Language } from '../i18n/core';
 
 interface HeaderProps {
+  initialSource: string;
   // Returns the address that is loaded when it differs from the one typed (a converted page link).
   onApplySource: (url: string) => string | void;
   recentSources: string[];
@@ -17,7 +18,7 @@ interface HeaderProps {
   onLocalFile: (file: File) => void;
 }
 
-function Header({ onApplySource, recentSources, onRemoveRecent, onClearRecent, onShowShortcuts, refreshing, onLocalFile }: HeaderProps) {
+function Header({ initialSource, onApplySource, recentSources, onRemoveRecent, onClearRecent, onShowShortcuts, refreshing, onLocalFile }: HeaderProps) {
   const { t, language, setLanguage } = useI18n();
   const [choice, setChoice] = useTheme();
   return (
@@ -71,7 +72,7 @@ function Header({ onApplySource, recentSources, onRemoveRecent, onClearRecent, o
 
         <ThemeSwitch choice={choice} onChoose={setChoice} />
 
-        <SourceForm onApply={onApplySource} recentSources={recentSources} onRemoveRecent={onRemoveRecent} onClearRecent={onClearRecent} refreshing={refreshing} onLocalFile={onLocalFile} />
+        <SourceForm initialUrl={initialSource} onApply={onApplySource} recentSources={recentSources} onRemoveRecent={onRemoveRecent} onClearRecent={onClearRecent} refreshing={refreshing} onLocalFile={onLocalFile} />
       </div>
     </header>
   );
