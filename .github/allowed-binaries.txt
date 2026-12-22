@@ -18,4 +18,6 @@
 .github/screenshots/top-movers.png
 .github/screenshots/trend-alerts.png
 public/favicon.png
+src/assets/fonts/jetbrains-mono-bold.woff2
+src/assets/fonts/jetbrains-mono-regular.woff2
 src/assets/hero.png
