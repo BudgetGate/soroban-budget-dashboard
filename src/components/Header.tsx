@@ -14,9 +14,10 @@ interface HeaderProps {
   onClearRecent: () => void;
   onShowShortcuts: () => void;
   refreshing: boolean;
+  onLocalFile: (file: File) => void;
 }
 
-function Header({ onApplySource, recentSources, onRemoveRecent, onClearRecent, onShowShortcuts, refreshing }: HeaderProps) {
+function Header({ onApplySource, recentSources, onRemoveRecent, onClearRecent, onShowShortcuts, refreshing, onLocalFile }: HeaderProps) {
   const { t, language, setLanguage } = useI18n();
   const [choice, setChoice] = useTheme();
   return (
@@ -70,7 +71,7 @@ function Header({ onApplySource, recentSources, onRemoveRecent, onClearRecent, o
 
         <ThemeSwitch choice={choice} onChoose={setChoice} />
 
-        <SourceForm onApply={onApplySource} recentSources={recentSources} onRemoveRecent={onRemoveRecent} onClearRecent={onClearRecent} refreshing={refreshing} />
+        <SourceForm onApply={onApplySource} recentSources={recentSources} onRemoveRecent={onRemoveRecent} onClearRecent={onClearRecent} refreshing={refreshing} onLocalFile={onLocalFile} />
       </div>
     </header>
   );

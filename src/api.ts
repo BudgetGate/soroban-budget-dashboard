@@ -390,6 +390,18 @@ export function parseHistory(data: unknown): SnapshotHistory {
   throw new Error('The data source is not a snapshot history: expected an object with a "snapshots" array, a single snapshot, or a list of snapshots.');
 }
 
+// Reads a history from text already held in the page (a local file): the same JSON check and the
+// same parseHistory checks and messages as a loaded source. Nothing is fetched or uploaded.
+export function parseHistoryText(text: string): SnapshotHistory {
+  let data: unknown;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    throw new Error('The data source did not return JSON. Check that the URL points to a history or snapshot JSON file.');
+  }
+  return parseHistory(data);
+}
+
 // Reads a snapshot file written by core's --output-json. This is local only: the file's text has
 // already been read in the browser, and nothing here fetches or sends it anywhere. A local snapshot
 // is one snapshot object, not a history wrapper or a list. Values the file does not report stay
