@@ -5,6 +5,7 @@ import App from './App';
 import * as api from './api';
 import type { Snapshot } from './api';
 import { RECENT_SOURCES_KEY } from './recentSources';
+import { explainFailedRequest } from './fetchFailure';
 
 vi.mock('./api', async () => {
   const actual = await vi.importActual<typeof import('./api')>('./api');
@@ -80,5 +81,44 @@ describe('page links (#100)', () => {
     await screen.findByText(/Loaded from/);
     expect(screen.queryByRole('status', { name: 'Address converted' })).not.toBeInTheDocument();
     expect(fetchHistory).toHaveBeenLastCalledWith('https://example.test/history.json');
+  });
+});
+
+describe('fetch failures on the page (#107)', () => {
+  it('shows the explanation and technical details that can be copied, without the token', async () => {
+    fetchHistory.mockResolvedValueOnce({ snapshots: [snapshot('abc1234', 100)] });
+    render(<App />);
+    await screen.findByText('Resource use');
+
+    const error = explainFailedRequest({
+      address: 'https://files.example.test/history.json?token=SECRET',
+      cause: 'TypeError: Failed to fetch',
+      online: true,
+      policyBlocked: false,
+      pageOrigin: 'https://budgetgate-dashboard.vercel.app',
+    });
+    fetchHistory.mockRejectedValueOnce(error);
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+
+    applyUrl('https://files.example.test/history.json?token=SECRET');
+    expect(await screen.findByText(/does not allow other websites to read the file/)).toBeInTheDocument();
+    const details = screen.getByLabelText('Technical details');
+    expect(details).toHaveTextContent('Kind: cross-origin');
+    expect(details).toHaveTextContent('https://files.example.test/history.json (query and fragment left out)');
+    fireEvent.click(screen.getByRole('button', { name: 'Copy details' }));
+    expect(await screen.findByText('Copied.')).toBeInTheDocument();
+    expect(writeText).toHaveBeenCalledWith(error.technical);
+    expect(error.technical).not.toContain('SECRET');
+  });
+
+  it('offers the text to copy by hand when the clipboard refuses', async () => {
+    fetchHistory.mockRejectedValue(new Error('Failed to fetch history: HTTP 500'));
+    Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true });
+    render(<App />);
+    applyUrl('https://files.example.test/history.json');
+    expect(await screen.findByText('Failed to fetch history: HTTP 500')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Copy details' }));
+    expect(await screen.findByText(/select the text above/)).toBeInTheDocument();
   });
 });

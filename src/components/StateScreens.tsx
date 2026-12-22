@@ -1,6 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import type { ReactNode } from 'react';
 import { AlertTriangle, Clock, RefreshCw, Settings } from 'lucide-react';
 import type { LoadProgress, RateLimitError } from '../api';
+import { copyText } from '../copyText';
+import { errorReport } from '../fetchFailure';
 import { Time } from './Time';
 import { useI18n } from '../i18n';
 
@@ -55,13 +58,38 @@ export function RateLimitedScreen({ error }: { error: RateLimitError }) {
   );
 }
 
-export function ErrorScreen({ error }: { error: Error }) {
+// What went wrong in words a bug report can carry, without any address's query or token (#107).
+function TechnicalDetails({ error }: { error: Error }) {
+  const report = useMemo(() => errorReport(error), [error]);
+  const [copied, setCopied] = useState<boolean | null>(null);
+  return (
+    <details className="mt-4 text-left text-xs text-accent/80">
+      <summary className="cursor-pointer uppercase tracking-widest text-alert">Technical details</summary>
+      <pre aria-label="Technical details" className="mt-2 p-3 border border-alert/30 whitespace-pre-wrap break-all font-mono">{report}</pre>
+      <button
+        type="button"
+        onClick={() => { void copyText(report).then(setCopied); }}
+        className="glass-button mt-2 px-3 py-2 text-xs uppercase"
+      >
+        Copy details
+      </button>
+      <span role="status" className="ml-3">
+        {copied === true && 'Copied.'}
+        {copied === false && 'Could not copy: select the text above and copy it.'}
+      </span>
+    </details>
+  );
+}
+
+export function ErrorScreen({ error, action }: { error: Error; action?: ReactNode }) {
   const { t } = useI18n();
   return (
     <div className="bg-alert/10 border border-alert p-8 text-center text-alert backdrop-blur-xl shadow-[0_0_30px_color-mix(in srgb, var(--alert) 20%, transparent)]">
       <AlertTriangle className="w-12 h-12 mx-auto mb-4 text-alert animate-pulse" />
       <h2 className="text-xl font-bold mb-2 tracking-widest uppercase">{t('app.loadErrorTitle')}</h2>
       <p className="text-alert/80 text-sm">{error.message}</p>
+      {action}
+      <TechnicalDetails error={error} />
     </div>
   );
 }

@@ -1,6 +1,8 @@
 import { attachHistoryOrder, orderSnapshots } from './snapshotOrder';
 import { convertSourceLink, notFoundHint } from './sourceLinks';
 import type { SourceLink } from './sourceLinks';
+import { explainFailedRequest, loginRedirectError, watchPolicyViolations } from './fetchFailure';
+import type { FailureContext } from './fetchFailure';
 
 export interface SnapshotFunction {
   name: string;
@@ -607,12 +609,31 @@ export async function fetchGithubTags(owner: string, repo: string, now: () => nu
 
 // A URL that serves a web page or another file instead of JSON would otherwise surface the
 // parser's own message ("Unexpected token '<'"), which does not say what to fix.
-function parseJson(text: string): unknown {
+function parseJson(text: string, contentType?: string | null): unknown {
   try {
     return JSON.parse(text);
   } catch {
+    if (/^\s*text\/html\b/i.test(contentType ?? '')) {
+      throw new Error('The data source did not return JSON. It answered with a web page (HTML): check that the address points to the history.json file itself, not to a page that shows it.');
+    }
     throw new Error('The data source did not return JSON. Check that the URL points to a history or snapshot JSON file.');
   }
+}
+
+function browserOnline(): boolean {
+  return typeof navigator === 'undefined' || navigator.onLine !== false;
+}
+
+function failureContext(address: string, error: unknown, policyBlocked: boolean): FailureContext {
+  const cause = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+  return {
+    address,
+    cause,
+    online: browserOnline(),
+    policyBlocked,
+    pageOrigin: typeof location === 'undefined' ? '' : location.origin,
+    userAgent: typeof navigator === 'undefined' ? undefined : navigator.userAgent,
+  };
 }
 
 interface SourceRead {
@@ -666,6 +687,8 @@ async function readSourceJson(dataSourceUrl: string, now: () => number, onProgre
         content = await readTextLimited(resolved.url, response, onProgress);
       } catch (error: unknown) {
         if (error instanceof RateLimitError || error instanceof RepoHistoryNotFoundError) throw error;
+        // Only a request the browser stopped is a TypeError; being offline is then the one cause it reports.
+        if (error instanceof TypeError && !browserOnline()) throw explainFailedRequest(failureContext(contentsUrl(owner, repo, ref, path), error, false));
         const message = error instanceof Error ? error.message : String(error);
         throw new Error(`GitHub API fetch failed: ${message}`);
       }
@@ -677,8 +700,18 @@ async function readSourceJson(dataSourceUrl: string, now: () => number, onProgre
     }
   }
 
-  // Standard fetch for normal URLs
-  const response = await fetch(resolved.url);
+  // Standard fetch for normal URLs. A request the browser stops gives a bare TypeError; the
+  // reason is worked out as far as the browser allows (#107).
+  const policy = watchPolicyViolations(resolved.url);
+  let response: Response;
+  try {
+    response = await fetch(resolved.url);
+  } catch (error: unknown) {
+    const blocked = await policy.blocked();
+    throw explainFailedRequest(failureContext(resolved.url, error, blocked));
+  } finally {
+    policy.stop();
+  }
   if (!response.ok) {
     const rateLimit = rateLimitFrom(response.status, name => response.headers.get(name), response.statusText);
     if (rateLimit) throw rateLimit;
@@ -687,7 +720,21 @@ async function readSourceJson(dataSourceUrl: string, now: () => number, onProgre
     const hint = response.status === 404 ? notFoundHint(resolved.url) : null;
     throw new Error(`Failed to fetch history: ${status}${hint ? `. ${hint}` : ''}`);
   }
-  return { data: parseJson(await readTextLimited(resolved.url, response, onProgress)), fetchedAt: now(), freshUntil: 0 };
+  const contentType = response.headers.get('content-type');
+  const text = await readTextLimited(resolved.url, response, onProgress);
+  // A redirect that ends on a web page is what a sign-in page looks like.
+  if (response.redirected && /^\s*text\/html\b/i.test(contentType ?? '')) {
+    let isJson = true;
+    try {
+      JSON.parse(text);
+    } catch {
+      isJson = false;
+    }
+    if (!isJson) {
+      throw loginRedirectError({ ...failureContext(resolved.url, new Error('redirected to a web page'), false), finalAddress: response.url, contentType: contentType ?? '' });
+    }
+  }
+  return { data: parseJson(text, contentType), fetchedAt: now(), freshUntil: 0 };
 }
 
 function keepGithubResult(dataSourceUrl: string, read: SourceRead, data: unknown): void {
