@@ -20,6 +20,7 @@ import MetricChart from '../components/MetricChart';
 import FunctionPicker from '../components/FunctionPicker';
 import StackedChart from '../components/StackedChart';
 import { FunctionHistoryTable, FunctionsTable, SnapshotDetails } from '../components/FunctionTables';
+import { DENSE_POINTS } from '../chartDensity';
 import { FUNCTIONS_HEADING_ID, historyHeadingId } from '../focusTargets';
 import HeatMap from '../components/HeatMap';
 import { sortByTime } from '../timeAxis';
@@ -824,6 +825,11 @@ function HistoryView({ history, fetchInfo, selection: requestedSelection, onSele
         <p className="px-6 pt-4 text-[10px] text-accent/50 uppercase">
           {t('dashboard.pointAt')}
         </p>
+        {!stacked && chartSnapshots.length > DENSE_POINTS && (
+          <p role="note" aria-label={t('dashboard.denseAria')} className="px-6 pt-1 text-[10px] text-accent/50 uppercase">
+            {t('dashboard.denseNote', { count: chartSnapshots.length, limit: DENSE_POINTS })}
+          </p>
+        )}
         {selectedFunction === null ? (
           comparison.map(c => (
             <ErrorBoundary key={c.key} level="section" sectionName={`${c.title.includes('.') ? t(c.title) : c.title} chart`} resetKey={history}>
