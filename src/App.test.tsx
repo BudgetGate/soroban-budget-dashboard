@@ -11,6 +11,7 @@ import { RECENT_SOURCES_KEY } from './recentSources';
 import { NUMBER_SETTINGS_KEY } from './numbers';
 import { TIME_SETTINGS_KEY } from './time';
 import { MUTED_ALERTS_KEY } from './mutedAlerts';
+import { historyHeadingId } from './focusTargets';
 
 // Mock the API fetch module
 vi.mock('./api', async () => {
@@ -293,7 +294,7 @@ describe('Dashboard App UI Component', () => {
 
     const note = await screen.findByRole('note', { name: 'Sample data' });
     expect(note).toHaveTextContent('not measurements of any contract');
-    expect(fetchHistory).toHaveBeenCalledWith('');
+    expect(fetchHistory).toHaveBeenCalledWith('', undefined, undefined, expect.any(AbortSignal));
     expect(screen.queryByText(/RUN DEMO BUDGET TEST/)).not.toBeInTheDocument();
     expect(screen.queryByText(/TESTNET_SYNC_ACTIVE/)).not.toBeInTheDocument();
   });
@@ -308,7 +309,7 @@ describe('Dashboard App UI Component', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Refresh Data' }));
 
     await screen.findByText('Resource use');
-    expect(fetchHistory).toHaveBeenLastCalledWith('https://example.test/history.json');
+    expect(fetchHistory).toHaveBeenLastCalledWith('https://example.test/history.json', undefined, undefined, expect.any(AbortSignal));
     expect(screen.queryByRole('note', { name: 'Sample data' })).not.toBeInTheDocument();
   });
 
@@ -1067,7 +1068,7 @@ describe('Dashboard App UI Component', () => {
       compare('mint');
       // One ticked function is the same view as picking it in the filter.
       expect(screen.getByRole('combobox', { name: /Function/i })).toHaveValue('mint');
-      expect(chartTitles()).toEqual(['CPU instructions', 'Ledger bytes', 'Footprint entries']);
+      expect(chartTitles()).toEqual(['CPU instructions', 'Ledger bytes', 'Footprint entries', 'Share of network cap']);
       compare('burn');
       expect(chartTitles()).toHaveLength(5);
       compare('mint');
@@ -1077,6 +1078,7 @@ describe('Dashboard App UI Component', () => {
       compare('mint');
       pick('All functions');
       expect(chartTitles()).toEqual(['CPU instructions', 'Ledger bytes', 'Footprint entries']);
+      expect(screen.getByRole('note', { name: 'Share of network cap' })).toHaveTextContent('one function at a time');
       expect(screen.getByRole('region', { name: 'Functions' })).toBeInTheDocument();
       expect(screen.getByRole('checkbox', { name: 'mint' })).not.toBeChecked();
     });
@@ -1540,7 +1542,7 @@ describe('Dashboard App UI Component', () => {
       await screen.findByText('Resource use');
 
       applyUrl(url);
-      await waitFor(() => expect(fetchHistory).toHaveBeenLastCalledWith(url));
+      await waitFor(() => expect(fetchHistory).toHaveBeenLastCalledWith(url, undefined, undefined, expect.any(AbortSignal)));
       await waitFor(() => expect(screen.queryByText(/Loading the data/)).not.toBeInTheDocument());
 
       fireEvent.focus(screen.getByPlaceholderText('Data source URL'));
@@ -1559,7 +1561,7 @@ describe('Dashboard App UI Component', () => {
         await screen.findByText('Resource use');
 
         applyUrl(url);
-        await waitFor(() => expect(fetchHistory).toHaveBeenLastCalledWith(url));
+        await waitFor(() => expect(fetchHistory).toHaveBeenLastCalledWith(url, undefined, undefined, expect.any(AbortSignal)));
         expect(screen.getByText('Resource use')).toBeInTheDocument();
 
         const input = screen.getByPlaceholderText('Data source URL');
@@ -2709,7 +2711,7 @@ describe('comparing two projects', () => {
     render(<App />);
     const section = await loadSecond();
 
-    expect(fetchHistory).toHaveBeenCalledWith(SECOND);
+    expect(fetchHistory).toHaveBeenCalledWith(SECOND, undefined, undefined, expect.any(AbortSignal));
     expect(await within(section).findByRole('table')).toBeInTheDocument();
     expect(within(section).getByRole('group', { name: 'Project A' })).toHaveTextContent('A: Sample data');
     expect(within(section).getByRole('group', { name: 'Project B' })).toHaveTextContent('B: example.test/…/history.json');
@@ -2841,7 +2843,7 @@ describe('data details', () => {
     render(<App />);
     await screen.findByRole('region', { name: 'Functions' });
     await loadSource('https://raw.githubusercontent.com/o/r/main/history.json?token=GHSAT0SECRET');
-    await waitFor(() => expect(fetchHistory).toHaveBeenLastCalledWith('https://raw.githubusercontent.com/o/r/main/history.json?token=GHSAT0SECRET'));
+    await waitFor(() => expect(fetchHistory).toHaveBeenLastCalledWith('https://raw.githubusercontent.com/o/r/main/history.json?token=GHSAT0SECRET', undefined, undefined, expect.any(AbortSignal)));
     await screen.findByRole('region', { name: 'Functions' });
 
     expect(panel()).not.toHaveAttribute('open');
@@ -3918,5 +3920,208 @@ describe('snapshot order and repeated commits', () => {
     expect(rows).toHaveLength(2);
     expect(rows[0]).toHaveTextContent('bbbbbbb');
     expect(rows[1]).toHaveTextContent('aaaaaaa');
+  });
+});
+
+describe('network cap share chart (#69)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.localStorage.clear();
+  });
+  const capped = (name: string, cpu: number, pct: number): SnapshotFunction => ({
+    ...fn(name, cpu),
+    pct_of_network_cap: pct,
+  });
+  const twoSnapshots = (pct: (i: number) => number): SnapshotHistory => ({
+    snapshots: [
+      snapshot('aaaaaaa', [capped('mint', 100, pct(0)), fn('burn', 50)]),
+      snapshot('bbbbbbb', [capped('mint', 110, pct(1)), fn('burn', 50)]),
+    ],
+  });
+
+  it('explains that cap shares are not aggregated when all functions are selected', async () => {
+    fetchHistory.mockResolvedValue(twoSnapshots(i => (i === 0 ? 0.75 : 2)));
+    render(<App />);
+    await screen.findByText('Resource use');
+
+    expect(screen.queryByRole('region', { name: 'Share of network cap' })).not.toBeInTheDocument();
+    expect(screen.getByRole('note', { name: 'Share of network cap' })).toHaveTextContent('one function at a time');
+  });
+
+  it('charts one function share with decimals and the 80% cap warning line', async () => {
+    fetchHistory.mockResolvedValue(twoSnapshots(i => (i === 0 ? 0.75 : 2)));
+    render(<App />);
+    await screen.findByText('Resource use');
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'mint' }));
+
+    const region = screen.getByRole('region', { name: 'Share of network cap' });
+    expect(screen.getByRole('note', { name: 'About share of network cap' })).toHaveTextContent('Share of the network cap at each snapshot');
+    expect(region).toHaveTextContent('cap warning 80%');
+    expect(region).toHaveTextContent('documented threshold, not a measurement');
+    // 0.75 stays 0.75 in the values, not 1 or 0.
+    expect(within(region).getByRole('list', { name: 'Share of network cap summary' }))
+      .toHaveTextContent('Share of network cap: 0.75% at aaaaaaa, 2% at bbbbbbb.');
+  });
+
+  it('shows the not-reported path when no cap figure is recorded', async () => {
+    fetchHistory.mockResolvedValue(twoSnapshots(() => 0));
+    render(<App />);
+    await screen.findByText('Resource use');
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'mint' }));
+
+    expect(screen.getByRole('region', { name: 'Share of network cap' })).toHaveTextContent('Not reported in these snapshots.');
+  });
+});
+
+describe('cancel a slow request (#109)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.localStorage.clear();
+  });
+
+  it('shows a Cancel loading button after a few seconds and stops waiting', () => {
+    vi.useFakeTimers();
+    try {
+      fetchHistory.mockReturnValue(new Promise(() => {}));
+      render(<App />);
+      expect(screen.getByText('Loading the data...')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Cancel loading' })).not.toBeInTheDocument();
+
+      act(() => { vi.advanceTimersByTime(3000); });
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel loading' }));
+
+      expect(screen.getByText('The data could not be loaded')).toBeInTheDocument();
+      expect(screen.getByText('Loading was cancelled.')).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('Chart axis on a dense history (#60)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.localStorage.clear();
+    drawCharts.drawn = true;
+  });
+  afterEach(() => {
+    drawCharts.drawn = false;
+  });
+
+  const commitLabels = (chart: string) =>
+    [...screen.getByRole('region', { name: chart }).querySelectorAll('.recharts-xAxis-tick-labels .recharts-cartesian-axis-tick-value')]
+      .map(label => label.textContent);
+
+  it('labels the first and the last commit of a long history', async () => {
+    const commits = Array.from({ length: 60 }, (_, i) => `c${String(i).padStart(6, '0')}`);
+    fetchHistory.mockResolvedValue({ snapshots: commits.map((commit, i) => snapshot(commit, [fn('mint', 1000 + i)])) });
+    render(<App />);
+    await screen.findByRole('region', { name: 'CPU instructions' });
+
+    const labels = commitLabels('CPU instructions');
+    expect(labels[0]).toBe(commits[0]);
+    expect(labels.at(-1)).toBe(commits.at(-1));
+  });
+
+  it('labels a snapshot without a commit as not recorded, not with an empty tick', async () => {
+    fetchHistory.mockResolvedValue({
+      snapshots: [snapshot('aaaaaaa', [fn('mint', 100)]), snapshot('', [fn('mint', 120)]), snapshot('ccccccc', [fn('mint', 130)])],
+    });
+    render(<App />);
+    await screen.findByRole('region', { name: 'CPU instructions' });
+
+    expect(commitLabels('CPU instructions')).toEqual(['aaaaaaa', 'not recorded', 'ccccccc']);
+  });
+});
+
+describe('Keyboard focus (#56)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.localStorage.clear();
+  });
+
+  // What Tab reaches, in document order (jsdom has no layout, so nothing counts as hidden).
+  const tabStops = () =>
+    [...document.querySelectorAll<HTMLElement>('a[href], button, input, select, textarea, [tabindex]')].filter(
+      el => !el.hasAttribute('disabled') && el.tabIndex >= 0
+    );
+
+  const trending = () => ({
+    snapshots: [
+      snapshot('c000001', [fn('mint', 1000), fn('burn', 500)]),
+      snapshot('c000002', [fn('mint', 1040), fn('burn', 500)]),
+      snapshot('c000003', [fn('mint', 1080), fn('burn', 500)]),
+      snapshot('c000004', [fn('mint', 1142), fn('burn', 500)]),
+    ],
+  });
+
+  it('makes the skip link the first tab stop, pointing at the main content', async () => {
+    fetchHistory.mockResolvedValue(trending());
+    render(<App />);
+    await screen.findByRole('region', { name: 'CPU instructions' });
+
+    const skip = screen.getByRole('link', { name: 'Skip to content' });
+    expect(tabStops()[0]).toBe(skip);
+    expect(skip).toHaveAttribute('href', '#main-content');
+    const main = screen.getByRole('main');
+    expect(main).toHaveAttribute('id', 'main-content');
+    // Reachable by a script, not by Tab.
+    expect(main).toHaveAttribute('tabindex', '-1');
+  });
+
+  it('moves focus to the main content when the skip link is used', async () => {
+    fetchHistory.mockResolvedValue(trending());
+    render(<App />);
+    await screen.findByRole('region', { name: 'CPU instructions' });
+
+    fireEvent.click(screen.getByRole('link', { name: 'Skip to content' }));
+    expect(screen.getByRole('main')).toHaveFocus();
+    // The address keeps no fragment.
+    expect(window.location.hash).toBe('');
+  });
+
+  it("moves focus to a function's history and back to its row", async () => {
+    fetchHistory.mockResolvedValue(trending());
+    render(<App />);
+    const table = await screen.findByRole('region', { name: 'Functions' });
+
+    const row = within(table).getByRole('button', { name: 'Show history of burn' });
+    row.focus();
+    fireEvent.click(row);
+    expect(document.getElementById(historyHeadingId('burn'))).toHaveFocus();
+
+    fireEvent.click(screen.getByRole('button', { name: 'All functions' }));
+    // The row was drawn again, so focus goes to the new button for the same function.
+    expect(within(screen.getByRole('region', { name: 'Functions' })).getByRole('button', { name: 'Show history of burn' })).toHaveFocus();
+  });
+
+  it('returns focus to the alert that opened a history', async () => {
+    fetchHistory.mockResolvedValue(trending());
+    render(<App />);
+    const alerts = await screen.findByRole('region', { name: 'Trend alerts' });
+
+    const open = within(alerts).getByRole('button', { name: 'Show history of mint' });
+    open.focus();
+    fireEvent.click(open);
+    expect(document.getElementById(historyHeadingId('mint'))).toHaveFocus();
+
+    fireEvent.click(screen.getByRole('button', { name: 'All functions' }));
+    expect(open).toHaveFocus();
+  });
+
+  it('leaves focus in the function picker when functions are chosen there', async () => {
+    fetchHistory.mockResolvedValue(trending());
+    render(<App />);
+    await screen.findByRole('region', { name: 'Functions' });
+
+    const picker = screen.getByRole('combobox', { name: /Function/i });
+    picker.focus();
+    fireEvent.change(picker, { target: { value: 'burn' } });
+    fireEvent.keyDown(picker, { key: 'ArrowDown' });
+    fireEvent.keyDown(picker, { key: 'Enter' });
+    expect(screen.getByRole('region', { name: 'History of burn' })).toBeInTheDocument();
+    expect(picker).toHaveFocus();
   });
 });

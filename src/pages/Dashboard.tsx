@@ -1,4 +1,5 @@
-import { useState, useMemo, useCallback, useContext, useRef } from 'react';
+import { useState, useMemo, useCallback, useContext, useEffect, useRef } from 'react';
+import type { MouseEvent } from 'react';
 import { ArrowLeft, ChevronDown, Zap, Clock, FlaskConical, ScanSearch } from 'lucide-react';
 import type { GithubTag, SnapshotHistory } from '../api';
 import { fetchGithubTags, githubRepoFromUrl, resolveDataSource } from '../api';
@@ -19,6 +20,8 @@ import MetricChart from '../components/MetricChart';
 import FunctionPicker from '../components/FunctionPicker';
 import StackedChart from '../components/StackedChart';
 import { FunctionHistoryTable, FunctionsTable, SnapshotDetails } from '../components/FunctionTables';
+import { DENSE_POINTS } from '../chartDensity';
+import { FUNCTIONS_HEADING_ID, historyHeadingId } from '../focusTargets';
 import HeatMap from '../components/HeatMap';
 import { sortByTime } from '../timeAxis';
 import { EmptyScreen, ErrorScreen, LoadingScreen, RateLimitedScreen } from '../components/StateScreens';
@@ -47,7 +50,7 @@ import { Time, TimeControls } from '../components/Time';
 import { TimeSettingsContext } from '../timeContext';
 import { formatTime, loadTimeSettings, saveTimeSettings } from '../time';
 import type { TimeSettings } from '../time';
-import { capRuleApplies, findTrends } from '../trends';
+import { CAP_WARNING_PCT, capRuleApplies, findTrends } from '../trends';
 import { latestFalls, steadyFalls } from '../improvements';
 import BestFalls from '../components/BestFalls';
 import { clearRecentSources, forgetRecentSource, loadRecentSources, rememberRecentSource } from '../recentSources';
@@ -92,7 +95,7 @@ const COMPARE_METRICS: { key: MetricKey; title: string; unit: string }[] = [
 const COMPARE_COLORS = ['var(--accent)', 'var(--alert)', 'var(--s3)', 'var(--s4)', 'var(--s5)'];
 const COMPARE_DASHES = [undefined, '8 4', '2 3', '12 3 2 3', '1 6'];
 // Each chart keeps its own axis choice. The total CPU chart and the comparison's share one.
-const TOTAL_CHART_IDS = ['cpu_instructions', 'bytes', 'entries'];
+const TOTAL_CHART_IDS = ['cpu_instructions', 'bytes', 'entries', 'network_cap'];
 const COMPARE_CHART_IDS: string[] = COMPARE_METRICS.map(m => m.key);
 const ALL_CHART_IDS = [...new Set([...TOTAL_CHART_IDS, ...COMPARE_CHART_IDS])];
 
@@ -252,6 +255,16 @@ function HistoryView({ history, fetchInfo, selection: requestedSelection, onSele
     const shown = toRelativePoints(data, [MEMORY_KEY]);
     return { series: MEMORY_SERIES, data: shown.points, bases: shown.bases };
   }, [showMemory, chartSnapshots, selection, selectedFunction, relative]);
+  // One function's share of the network cap against the cap warning line (#69). Shares are not
+  // summed: with all functions or several functions selected the chart is explained, not plotted.
+  const capChart = useMemo(() => {
+    if (selectedFunction === null || selectedFunction === 'all') return null;
+    const rows = functionHistory(chartSnapshots, selectedFunction);
+    return {
+      series: [{ key: 'pct_of_network_cap', name: t('metric.pct_of_network_cap'), color: 'var(--accent)' }] as MetricSeries[],
+      data: rows.map(row => ({ commit: row.commit, pct_of_network_cap: row.pctOfNetworkCap })),
+    };
+  }, [selectedFunction, chartSnapshots, t]);
   const relativeData = useMemo(() => (relative ? toRelativePoints(markedData, METRIC_KEYS) : null), [relative, markedData]);
   const shownData = relativeData ? relativeData.points : markedData;
   const bases = relativeData?.bases;
@@ -427,8 +440,37 @@ function HistoryView({ history, fetchInfo, selection: requestedSelection, onSele
     { key: 'write_entries', name: t('metric.write_entries'), color: 'var(--alert)', dash: '6 4' },
   ], [t]);
 
-  const onSelect = useCallback((name: string) => onSelectionChange(name === 'all' ? [] : [name]), [onSelectionChange]);
+  // Where focus goes once the view has changed (#56). Opening a function's history from a table
+  // row, an alert or a card moves it to that history's heading; its "All functions" button returns
+  // it to the control that opened the history or, when that control is gone (a table row is
+  // redrawn), to the function's row, or else the Functions heading. Choosing functions in the
+  // picker leaves focus in the picker.
+  const pendingFocus = useRef<(() => void) | null>(null);
+  const historyOpener = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    const focus = pendingFocus.current;
+    pendingFocus.current = null;
+    focus?.();
+  }, [selection]);
+  const onSelect = useCallback((name: string) => {
+    if (name !== 'all') {
+      const active = document.activeElement;
+      historyOpener.current = active instanceof HTMLElement && active !== document.body ? active : null;
+      pendingFocus.current = () => document.getElementById(historyHeadingId(name))?.focus();
+    }
+    onSelectionChange(name === 'all' ? [] : [name]);
+  }, [onSelectionChange]);
   const showAllFunctions = useCallback(() => onSelectionChange([]), [onSelectionChange]);
+  const backToAllFunctions = useCallback((name: string) => {
+    const opener = historyOpener.current;
+    historyOpener.current = null;
+    pendingFocus.current = () => {
+      const row = [...document.querySelectorAll<HTMLElement>('[data-open-history]')].find(el => el.dataset.openHistory === name);
+      const target = opener?.isConnected ? opener : row ?? document.getElementById(FUNCTIONS_HEADING_ID);
+      target?.focus();
+    };
+    onSelectionChange([]);
+  }, [onSelectionChange]);
   const toggleCompared = (name: string) =>
     onSelectionChange(selection.includes(name) ? selection.filter(n => n !== name) : [...selection, name].slice(0, MAX_COMPARED));
   const tableResetKey = useMemo(() => ({ history, selection }), [history, selection]);
@@ -790,6 +832,11 @@ function HistoryView({ history, fetchInfo, selection: requestedSelection, onSele
         <p className="px-6 pt-4 text-[10px] text-accent/50 uppercase">
           {t('dashboard.pointAt')}
         </p>
+        {!stacked && chartSnapshots.length > DENSE_POINTS && (
+          <p role="note" aria-label={t('dashboard.denseAria')} className="px-6 pt-1 text-[10px] text-accent/50 uppercase">
+            {t('dashboard.denseNote', { count: chartSnapshots.length, limit: DENSE_POINTS })}
+          </p>
+        )}
         {selectedFunction === null ? (
           comparison.map(c => (
             <ErrorBoundary key={c.key} level="section" sectionName={`${c.title.includes('.') ? t(c.title) : c.title} chart`} resetKey={history}>
@@ -896,6 +943,32 @@ function HistoryView({ history, fetchInfo, selection: requestedSelection, onSele
             />
           </ErrorBoundary>
         )}
+        {capChart ? (
+          <ErrorBoundary level="section" sectionName={t('dashboard.capChart')} resetKey={history}>
+            <p className="px-6 pt-6 text-[10px] text-accent/60" role="note" aria-label={t('dashboard.aboutCapShare')}>{t('dashboard.capNote')}</p>
+            <MetricChart
+              title={t('dashboard.capShare')}
+              unit="%"
+              percentUnit
+              thresholdLine={{ value: CAP_WARNING_PCT, label: `cap warning ${CAP_WARNING_PCT}%` }}
+              data={capChart.data}
+              series={capChart.series}
+              fitAxis={zoomed}
+              pinnedIndex={chartPinned}
+              onHover={hoverChart}
+              onPin={pinChart}
+              chartId="network_cap"
+              times={chartTimes}
+              mode={axisModes.network_cap}
+              onModeChange={changeAxisMode}
+              releases={releaseLines}
+            />
+          </ErrorBoundary>
+        ) : (
+          <p role="note" aria-label={t('dashboard.capShare')} className="px-6 py-4 text-[10px] text-accent/60 uppercase border-t border-accent/20">
+            {t('dashboard.capAggregateNote')}
+          </p>
+        )}
         </div>
         <p role="status" aria-label={t('dashboard.selectedCommit')} className="sr-only">
           {pinnedPoint ? announcement(pinnedPoint, t, language) : pinnedDetail ? t('dashboard.commitSelected', { commit: pinnedDetail.commit.substring(0, 7) || t('common.notRecorded') }) : ''}
@@ -923,7 +996,7 @@ function HistoryView({ history, fetchInfo, selection: requestedSelection, onSele
                 key={h.name}
                 name={h.name}
                 rows={h.rows}
-                onBack={showAllFunctions}
+                onBack={backToAllFunctions}
                 highlightedIndex={pinnedIndex ?? hoveredIndex}
                 pinnedIndex={pinnedIndex}
                 onOpen={openSnapshot}
@@ -956,7 +1029,7 @@ function HistoryView({ history, fetchInfo, selection: requestedSelection, onSele
 
 function Dashboard() {
   const { t, language } = useI18n();
-  const { source, state, refresh, load, progress } = useHistory();
+  const { source, state, refresh, load, cancel, progress } = useHistory();
   // The address that is really loaded, e.g. github://owner/repo/budgetgate-history/history.json
   // when the reader typed owner/repo (#99). An invalid source stays as typed until the error shows.
   const resolvedSource = useMemo(() => {
@@ -1091,7 +1164,7 @@ function Dashboard() {
 
   const content = (current: HistoryState) => {
     switch (current.status) {
-      case 'loading': return <LoadingScreen progress={progress} />;
+      case 'loading': return <LoadingScreen progress={progress} onCancel={cancel} />;
       case 'rate-limited': return <RateLimitedScreen error={current.error} />;
       case 'failed': return <ErrorScreen error={current.error} />;
       case 'empty': return <EmptyScreen />;
@@ -1124,13 +1197,20 @@ function Dashboard() {
     }
   };
 
+  // The skip link moves focus itself, so the address keeps no #main-content.
+  const skipToContent = (event: MouseEvent<HTMLAnchorElement>) => {
+    event.preventDefault();
+    document.getElementById('main-content')?.focus();
+  };
+
   return (
     <div className="min-h-screen p-4 md:p-8 relative z-10 selection:bg-accent selection:text-on-accent">
+      <a href="#main-content" className="skip-link bg-surface text-accent border-2 border-accent px-4 py-3 font-bold uppercase tracking-widest" data-print="hide" onClick={skipToContent}>{t('nav.skip')}</a>
       <Header onApplySource={applySource} recentSources={recentSources} onRemoveRecent={removeRecent} onClearRecent={clearRecent} onShowShortcuts={() => setHelpOpen(true)} refreshing={refresh?.status === 'refreshing'} />
       {helpOpen && <ShortcutsHelp enabled={shortcutsEnabled} onEnabledChange={changeShortcutsEnabled} onClose={() => setHelpOpen(false)} />}
 
       <TimeSettingsContext.Provider value={{ ...timeSettings, locale: language }}>
-        <main className="max-w-7xl mx-auto space-y-8 relative z-10 font-mono">
+        <main id="main-content" tabIndex={-1} className="max-w-7xl mx-auto space-y-8 relative z-10 font-mono outline-none">
           <TimeControls settings={timeSettings} onChange={changeTimeSettings} />
           <ThresholdSettings thresholds={thresholds} onChange={changeThresholds} />
           {refresh?.status === 'failed' && <RefreshFailed refresh={refresh} />}

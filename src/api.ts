@@ -139,6 +139,8 @@ export class RateLimitError extends Error {
 // 200 snapshots with 50 functions is about 2.2 MB (200 * 50 * ~220 bytes per function entry),
 // so 10 MiB leaves room for longer names and extra fields while keeping the tab responsive.
 export const MAX_HISTORY_BYTES = 10 * 1024 * 1024;
+// A request that takes longer than this is cancelled by the loader and ends with a clear message (#109).
+export const REQUEST_TIMEOUT_MS = 30_000;
 export const MAX_HISTORY_LABEL = '10 MiB';
 export const DEFAULT_HISTORY_BRANCH = 'budgetgate-history';
 export const DEFAULT_HISTORY_FILE = 'history.json';
@@ -167,8 +169,10 @@ function reportProgress(source: string, onProgress: ProgressCallback | undefined
 }
 
 class HistoryTooLargeError extends Error {
-  constructor() {
-    super(`This history is larger than the ${MAX_HISTORY_LABEL} limit (${MAX_HISTORY_BYTES.toLocaleString('en-US')} bytes). A history of 200 snapshots with 50 functions is about 2.2 MB. Use a shorter history: limit the snapshots the Budget Gate Action keeps, or start a new history file.`);
+  constructor(decompressed = false) {
+    super(decompressed
+      ? `This history expands to more than the ${MAX_HISTORY_LABEL} limit (${MAX_HISTORY_BYTES.toLocaleString('en-US')} bytes) when decompressed. Use a shorter history: limit the snapshots the Budget Gate Action keeps, or start a new history file.`
+      : `This history is larger than the ${MAX_HISTORY_LABEL} limit (${MAX_HISTORY_BYTES.toLocaleString('en-US')} bytes). A history of 200 snapshots with 50 functions is about 2.2 MB. Use a shorter history: limit the snapshots the Budget Gate Action keeps, or start a new history file.`);
     this.name = 'HistoryTooLargeError';
   }
 }
@@ -464,8 +468,64 @@ export function githubRepoFromUrl(dataSourceUrl: string): GithubRepo | null {
   return owner && repo ? { owner, repo } : null;
 }
 
-// Reads a response as text while keeping at most MAX_HISTORY_BYTES in memory. The read stops as
-// soon as a chunk crosses the limit, also when the server sent no content-length (#110).
+// Gzip is detected from these bytes, not from a .gz file name: a server may decompress a file on
+// the fly, and a compressed file may be served under any name (#145).
+const GZIP_MAGIC = [0x1f, 0x8b] as const;
+
+function isGzip(prefix: number[]): boolean {
+  return prefix[0] === GZIP_MAGIC[0] && prefix[1] === GZIP_MAGIC[1];
+}
+
+function joinBytes(chunks: Uint8Array[], total: number): Uint8Array<ArrayBuffer> {
+  const joined = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    joined.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return joined;
+}
+
+// Decompresses with the browser's own DecompressionStream, without a library. The output is read
+// in chunks so a damaged file or a gzip bomb is stopped before the whole result is held in memory.
+async function decompressGzip(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
+  if (typeof DecompressionStream === 'undefined') {
+    throw new Error('This browser cannot read compressed histories because it does not support DecompressionStream. Use a recent browser, or open an uncompressed history.json file.');
+  }
+  const source = new ReadableStream({
+    start(controller) {
+      controller.enqueue(bytes);
+      controller.close();
+    },
+  });
+  let reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    reader = source.pipeThrough(new DecompressionStream('gzip')).getReader();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > MAX_HISTORY_BYTES) {
+        await reader.cancel().catch(() => undefined);
+        throw new HistoryTooLargeError(true);
+      }
+      chunks.push(value);
+    }
+  } catch (error: unknown) {
+    if (error instanceof HistoryTooLargeError) throw error;
+    throw new Error('The compressed history is damaged or is not valid gzip data. Check the file and try again.');
+  } finally {
+    reader?.releaseLock();
+  }
+  return new TextDecoder().decode(joinBytes(chunks, total));
+}
+
+// Reads a response as text while keeping at most MAX_HISTORY_BYTES of raw and decompressed data in
+// memory. The read stops as soon as a chunk crosses the limit, also when the server sent no
+// content-length (#110). Plain JSON is decoded as it arrives; gzip is detected from its first two
+// bytes and decompressed before the usual JSON check.
 async function readTextLimited(source: string, response: Response, onProgress?: ProgressCallback): Promise<string> {
   const declaredHeader = response.headers.get('content-length');
   const declared = declaredHeader !== null && /^\d+$/.test(declaredHeader) ? Number(declaredHeader) : null;
@@ -480,9 +540,9 @@ async function readTextLimited(source: string, response: Response, onProgress?: 
   }
 
   const reader = response.body.getReader();
-  const decoder = new TextDecoder();
+  const chunks: Uint8Array[] = [];
+  const magic: number[] = [];
   let received = 0;
-  let text = '';
   try {
     for (;;) {
       const { done, value } = await reader.read();
@@ -492,14 +552,24 @@ async function readTextLimited(source: string, response: Response, onProgress?: 
         await reader.cancel().catch(() => undefined);
         throw new HistoryTooLargeError();
       }
-      text += decoder.decode(value, { stream: true });
+      chunks.push(value);
+      if (magic.length < GZIP_MAGIC.length) {
+        for (const byte of value) {
+          magic.push(byte);
+          if (magic.length === GZIP_MAGIC.length) break;
+        }
+      }
       reportProgress(source, onProgress, received, declared);
     }
-    text += decoder.decode();
   } finally {
     reader.releaseLock();
   }
-  return text;
+  if (isGzip(magic)) return decompressGzip(joinBytes(chunks, received));
+
+  const decoder = new TextDecoder();
+  let text = '';
+  for (const chunk of chunks) text += decoder.decode(chunk, { stream: true });
+  return text + decoder.decode();
 }
 
 // The Contents API address of a file. Each name is encoded, so one with a space, "#" or "?" works.
@@ -614,7 +684,7 @@ interface SourceRead {
   freshUntil: number;
 }
 
-async function readSourceJson(dataSourceUrl: string, now: () => number, onProgress?: ProgressCallback): Promise<SourceRead> {
+async function readSourceJson(dataSourceUrl: string, now: () => number, onProgress?: ProgressCallback, signal?: AbortSignal): Promise<SourceRead> {
   const resolved = parseDataSource(dataSourceUrl);
   // Handle GitHub API integration
   // Expected format: github://owner/repo/branch/path/to/history.json
@@ -639,6 +709,7 @@ async function readSourceJson(dataSourceUrl: string, now: () => number, onProgre
         // reaches (checked 2026-10-28).
         const response = await fetch(contentsUrl(owner, repo, ref, path), {
           headers: { Accept: 'application/vnd.github.v3.raw' },
+          ...(signal ? { signal } : {}),
         });
         if (!response.ok) {
           const message = githubErrorMessage(await response.text());
@@ -658,6 +729,7 @@ async function readSourceJson(dataSourceUrl: string, now: () => number, onProgre
         cacheControl = response.headers.get('cache-control');
         content = await readTextLimited(resolved.url, response, onProgress);
       } catch (error: unknown) {
+        if (signal?.aborted) throw error;
         if (error instanceof RateLimitError || error instanceof RepoHistoryNotFoundError) throw error;
         const message = error instanceof Error ? error.message : String(error);
         throw new Error(`GitHub API fetch failed: ${message}`);
@@ -671,7 +743,7 @@ async function readSourceJson(dataSourceUrl: string, now: () => number, onProgre
   }
 
   // Standard fetch for normal URLs
-  const response = await fetch(resolved.url);
+  const response = await fetch(resolved.url, signal ? { signal } : undefined);
   if (!response.ok) {
     const rateLimit = rateLimitFrom(response.status, name => response.headers.get(name), response.statusText);
     if (rateLimit) throw rateLimit;
@@ -688,14 +760,14 @@ function keepGithubResult(dataSourceUrl: string, read: SourceRead, data: unknown
   githubCache.set(resolved.url, { data, fetchedAt: read.fetchedAt, freshUntil: read.freshUntil });
 }
 
-export async function fetchSnapshotHistory(dataSourceUrl?: string, now: () => number = Date.now, onProgress?: ProgressCallback): Promise<SnapshotHistory> {
+export async function fetchSnapshotHistory(dataSourceUrl?: string, now: () => number = Date.now, onProgress?: ProgressCallback, signal?: AbortSignal): Promise<SnapshotHistory> {
   const resolved = parseDataSource(dataSourceUrl ?? '');
   if (!resolved.url) {
     // No data source yet: show the sample history (the page labels it as sample data)
     return parseHistory(SAMPLE_HISTORY);
   }
 
-  const read = await readSourceJson(dataSourceUrl ?? '', now, onProgress);
+  const read = await readSourceJson(dataSourceUrl ?? '', now, onProgress, signal);
   const history = parseHistory(read.data);
   keepGithubResult(dataSourceUrl ?? '', read, history);
   return history;
@@ -849,12 +921,12 @@ function contractLoad(name: string, path: string, outcome: PromiseSettledResult<
 
 // Loads a source: a single history as before, or an index whose entries are each fetched on their
 // own. Promise.allSettled keeps one damaged, unreadable or unsafe history from hiding the others.
-export async function fetchHistorySet(dataSourceUrl?: string, now: () => number = Date.now): Promise<HistorySet> {
+export async function fetchHistorySet(dataSourceUrl?: string, now: () => number = Date.now, signal?: AbortSignal): Promise<HistorySet> {
   if (!dataSourceUrl || !isIndexSource(dataSourceUrl)) {
-    return { kind: 'history', history: await fetchSnapshotHistory(dataSourceUrl, now) };
+    return { kind: 'history', history: await fetchSnapshotHistory(dataSourceUrl, now, undefined, signal) };
   }
 
-  const read = await readSourceJson(dataSourceUrl, now);
+  const read = await readSourceJson(dataSourceUrl, now, undefined, signal);
   const index = parseHistoryIndex(read.data);
   if (!index) {
     // A history called index.json is still a history; the name alone never invents entries.
@@ -866,7 +938,7 @@ export async function fetchHistorySet(dataSourceUrl?: string, now: () => number 
 
   const settled = await Promise.allSettled(index.entries.map(async entry => {
     const source = resolveIndexEntryPath(dataSourceUrl, entry.path);
-    return { source, history: await fetchSnapshotHistory(source, now) };
+    return { source, history: await fetchSnapshotHistory(source, now, undefined, signal) };
   }));
   return {
     kind: 'index',

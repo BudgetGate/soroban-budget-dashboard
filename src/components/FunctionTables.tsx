@@ -23,10 +23,12 @@ import HelpTip from './HelpTip';
 import { helpFor } from '../metricHelp';
 import type { MetricHelp } from '../metricHelp';
 import { useI18n } from '../i18n';
+import { FUNCTIONS_HEADING_ID, historyHeadingId } from '../focusTargets';
 import type { Translate } from '../i18n';
 import { nextSort, parseStoredSort, sortHistoryRows, sortSummaries } from '../tableSort';
 import type { HistorySortKey, MetricSortBy, SortSpec, SortState, SummarySortKey } from '../tableSort';
 import { canStoreMutes } from '../mutedAlerts';
+import ScrollBox from './ScrollBox';
 
 const NOT_IN_LATEST = 'not in latest snapshot';
 const NOT_IN_SNAPSHOT = 'Not in this snapshot';
@@ -447,6 +449,7 @@ function SummaryCard({ summary: { name, latest, inLatestSnapshot, recent, stabil
           <button
             type="button"
             onClick={() => onSelect(name)}
+            data-open-history={name}
             className="flex items-center gap-1 text-accent font-bold hover:underline"
             aria-label={`Show history of ${name}`}
           >
@@ -547,7 +550,7 @@ function SummaryTable({
         ))}
       </ul>
     ) : (
-    <div className="relative overflow-x-auto">
+    <ScrollBox label={caption}>
       <table className="w-full border-collapse font-mono">
         <caption className="sr-only">{caption}</caption>
         <thead>
@@ -568,6 +571,7 @@ function SummaryTable({
                 <button
                   type="button"
                   onClick={() => onSelect(name)}
+                  data-open-history={name}
                   className="flex items-center gap-1 text-accent font-bold hover:underline"
                   aria-label={t('tables.showHistory', { name })}
                 >
@@ -598,7 +602,7 @@ function SummaryTable({
           ))}
         </tbody>
       </table>
-    </div>
+    </ScrollBox>
     )}
     </>
   );
@@ -677,7 +681,7 @@ function FunctionsTableView({ summaries, onSelect, sourceKey, repo, context, sho
     <section className="p-6 bg-surface/40 border-t border-accent/20" aria-label={t('tables.functions')}>
       <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-4 mb-4">
         <div>
-          <h3 className="text-sm font-bold text-accent uppercase tracking-widest mb-1 flex items-center gap-2">
+          <h3 id={FUNCTIONS_HEADING_ID} tabIndex={-1} className="text-sm font-bold text-accent uppercase tracking-widest mb-1 flex items-center gap-2 outline-none">
             <ListTree className="w-4 h-4" /> {t('tables.functions')}
           </h3>
           <p className="text-[10px] text-accent/50 uppercase">
@@ -926,7 +930,8 @@ const HistoryRow = memo(function HistoryRow({ row, index, highlighted, pinned, f
 interface FunctionHistoryTableProps {
   name: string;
   rows: FunctionRow[];
-  onBack: () => void;
+  // Called with this history's function, so focus can return to that function's row.
+  onBack: (name: string) => void;
   context: ExportContext;
   // The GitHub repository to link commits to; null when the source is not a GitHub history.
   repo: GithubRepo | null;
@@ -941,12 +946,24 @@ interface FunctionHistoryTableProps {
   mode: ChangeMode;
 }
 
+// Rows drawn until the reader asks for all (#62). A full history is 200 rows, most of the page's
+// elements once the table opens, and a jump is usually traced among the newest commits.
+const HISTORY_ROWS = 50;
+
 // Every snapshot's measurement of one function, newest first, so a jump can be traced to its commit.
 function FunctionHistoryTableView({ name, rows, onBack, context, repo, highlightedIndex, pinnedIndex, onOpen, showMemory = false, commitNotes, mode }: FunctionHistoryTableProps) {
   const { t } = useI18n();
   const [{ sort, metricBy }, setSortState] = useState<SortState<HistorySortKey>>({ sort: [], metricBy: 'value' });
   const sortSelectId = useId();
   const newestFirst = sortHistoryRows([...rows].reverse(), sort, metricBy);
+  // The first HISTORY_ROWS rows in the chosen order, or all of them. The total is always stated,
+  // so a shorter table never reads as a shorter history.
+  const [showAll, setShowAll] = useState(false);
+  const rowsId = useId();
+  const limited = newestFirst.length > HISTORY_ROWS;
+  const shownRows = limited && !showAll ? newestFirst.slice(0, HISTORY_ROWS) : newestFirst;
+  const total = newestFirst.length;
+  const sorted = sort.length > 0;
   const handleSort = (key: HistorySortKey, additive: boolean) =>
     setSortState({ sort: nextSort(sort, key, additive), metricBy });
   const formats = useColumnFormats(rows);
@@ -956,7 +973,7 @@ function FunctionHistoryTableView({ name, rows, onBack, context, repo, highlight
     <section id={`function-history-${name}`} className="p-6 bg-surface/40 border-t border-accent/20" aria-label={`History of ${name}`}>
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
         <div>
-          <h3 className="text-sm font-bold text-accent uppercase tracking-widest mb-1 flex items-center gap-2">
+          <h3 id={historyHeadingId(name)} tabIndex={-1} className="text-sm font-bold text-accent uppercase tracking-widest mb-1 flex items-center gap-2 outline-none">
             <History className="w-4 h-4" /> {t('tables.history')} <span className="normal-case">{name}</span>
           </h3>
           <p className="text-[10px] text-accent/50 uppercase">
@@ -964,7 +981,7 @@ function FunctionHistoryTableView({ name, rows, onBack, context, repo, highlight
           </p>
           <p className="text-[10px] text-accent/50 mt-1 max-w-3xl">{t('tables.capNote')}</p>
         </div>
-        <button type="button" onClick={onBack} className="glass-button px-4 py-2 flex items-center gap-2 text-xs whitespace-nowrap">
+        <button type="button" onClick={() => onBack(name)} className="glass-button px-4 py-2 flex items-center gap-2 text-xs whitespace-nowrap">
           <ArrowLeft className="w-4 h-4" /> {t('tables.allFunctionsButton')}
         </button>
       </div>
@@ -984,9 +1001,25 @@ function FunctionHistoryTableView({ name, rows, onBack, context, repo, highlight
         />
       </div>
       <p className="text-[10px] text-accent/50 mb-4">{SORT_HINT}</p>
+      {limited && (
+        <div className="flex flex-wrap items-center gap-3 mb-4">
+          <p role="status" aria-label={t('tables.rowsAria')} className="text-[10px] text-accent/70 uppercase">
+            {showAll ? t('tables.rowsAll', { total }) : t(sorted ? 'tables.rowsFirst' : 'tables.rowsNewest', { total, shown: HISTORY_ROWS })}
+          </p>
+          <button
+            type="button"
+            aria-expanded={showAll}
+            aria-controls={rowsId}
+            onClick={() => setShowAll(all => !all)}
+            className="glass-button px-3 py-1 text-[10px] uppercase tracking-widest whitespace-nowrap"
+          >
+            {showAll ? t(sorted ? 'tables.showFirstRows' : 'tables.showNewestRows', { shown: HISTORY_ROWS }) : t('tables.showAllRows', { total })}
+          </button>
+        </div>
+      )}
       {small ? (
-        <ul aria-label="Snapshots" className="space-y-3 font-mono">
-          {newestFirst.map((row, i) => {
+        <ul id={rowsId} aria-label="Snapshots" className="space-y-3 font-mono">
+          {shownRows.map((row, i) => {
             const index = rows.length - 1 - i;
             return (
               <HistoryCard
@@ -1006,8 +1039,8 @@ function FunctionHistoryTableView({ name, rows, onBack, context, repo, highlight
           })}
         </ul>
       ) : (
-      <div className="relative overflow-x-auto">
-        <table className="w-full border-collapse font-mono">
+      <ScrollBox label={`Snapshots of ${name}`}>
+        <table id={rowsId} className="w-full border-collapse font-mono">
           <thead>
             <tr className="border-b border-accent/20">
               <SortableHeader column={HISTORY_COLUMNS[0]} label={t('tables.commit')} sort={sort} onSort={handleSort} />
@@ -1019,7 +1052,7 @@ function FunctionHistoryTableView({ name, rows, onBack, context, repo, highlight
             </tr>
           </thead>
           <tbody>
-            {newestFirst.map((row, i) => {
+            {shownRows.map((row, i) => {
               const index = rows.length - 1 - i;
               return (
                 <HistoryRow
@@ -1039,7 +1072,7 @@ function FunctionHistoryTableView({ name, rows, onBack, context, repo, highlight
             })}
           </tbody>
         </table>
-      </div>
+      </ScrollBox>
       )}
     </section>
   );
@@ -1104,7 +1137,7 @@ export function SnapshotDetails({ detail, index, count, onMove, onClose }: Snaps
       {detail.functions.length === 0 ? (
         <p className="text-xs text-accent/60 uppercase">{t('tables.noFunctionsSnapshot')}</p>
       ) : (
-        <div className="relative overflow-x-auto">
+        <ScrollBox label="Functions in this snapshot">
           <table className="w-full border-collapse font-mono">
             <thead>
               <tr className="border-b border-accent/20">
@@ -1129,7 +1162,7 @@ export function SnapshotDetails({ detail, index, count, onMove, onClose }: Snaps
               ))}
             </tbody>
           </table>
-        </div>
+        </ScrollBox>
       )}
     </section>
   );
