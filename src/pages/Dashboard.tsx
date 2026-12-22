@@ -1,4 +1,4 @@
-import { useState, useMemo, useCallback, useContext, useRef } from 'react';
+import { useState, useMemo, useCallback, useContext, useEffect, useRef } from 'react';
 import { ArrowLeft, ChevronDown, Zap, Clock, FlaskConical, ScanSearch } from 'lucide-react';
 import type { GithubTag, SnapshotHistory } from '../api';
 import { fetchGithubTags, githubRepoFromUrl, resolveDataSource } from '../api';
@@ -55,6 +55,9 @@ import { safeSource } from '../dataDetails';
 import { convertSourceLink } from '../sourceLinks';
 import { networkChanges, networkChangeText, networkExportText, networkLabel } from '../networkLabel';
 import { NetworkBadge } from '../components/NetworkBadge';
+import { ExampleChoices, ExamplePanel } from '../components/LiveExamples';
+import { exampleForSource, exampleFromSearch, searchWithExample } from '../examples';
+import type { LiveExample } from '../examples';
 import type { NetworkLabel } from '../networkLabel';
 import { historyOrderInfo } from '../snapshotOrder';
 import { useHistory } from '../useHistory';
@@ -137,6 +140,10 @@ interface HistoryViewProps {
   // The network whose snapshots are shown; null is the newest snapshot's network.
   selectedNetwork: string | null;
   onSelectNetwork: (network: string) => void;
+  // The live example on the page, if any (#104).
+  example: LiveExample | null;
+  // Loads another source: an example from the sample note, or '' to go back to the sample.
+  onLoadSource: (source: string) => void;
   // The data source as entered ('' is the sample data), for the data notes, details and downloads.
   source: string;
   // The alert limits the reader chose (#117).
@@ -144,7 +151,7 @@ interface HistoryViewProps {
 }
 
 // The loaded history, which has at least one snapshot.
-function HistoryView({ history, fetchInfo, selection: requestedSelection, onSelectionChange, range, onRangeChange, relative, onRelativeChange, markers, onMarkersChange, timeAxis, onTimeAxisChange, axisModes, onAxisModesChange, sourceKey, selectedNetwork, onSelectNetwork, source, thresholds }: HistoryViewProps) {
+function HistoryView({ history, fetchInfo, selection: requestedSelection, onSelectionChange, range, onRangeChange, relative, onRelativeChange, markers, onMarkersChange, timeAxis, onTimeAxisChange, axisModes, onAxisModesChange, sourceKey, selectedNetwork, onSelectNetwork, source, thresholds, example, onLoadSource }: HistoryViewProps) {
   const { t, language } = useI18n();
   // Only known networks are offered, by core's rule (#114): a snapshot whose network is unknown
   // does not split the history, and with two or more networks it is hidden, since it cannot be placed.
@@ -489,9 +496,12 @@ function HistoryView({ history, fetchInfo, selection: requestedSelection, onSele
             <p className="text-xs text-accent/80 leading-relaxed">
               {invented === 'sample' ? t('dashboard.sampleNote') : t('dashboard.generatedNote')}
             </p>
+            {invented === 'sample' && <ExampleChoices onLoad={onLoadSource} />}
           </div>
         </div>
       )}
+
+      {example && <ExamplePanel example={example} latestSnapshot={history.snapshots[history.snapshots.length - 1]} onBack={() => onLoadSource('')} />}
 
       {snapshots.length === 1 && <SingleSnapshotGuide snapshot={snapshots[0]} />}
 
@@ -984,7 +994,17 @@ function HistoryView({ history, fetchInfo, selection: requestedSelection, onSele
 
 function Dashboard() {
   const { t, language } = useI18n();
-  const { source, state, refresh, load, progress } = useHistory();
+  // ?example=<id> opens a live example directly; anything else starts with the sample data (#104).
+  const [initialExample] = useState(() => exampleFromSearch(window.location.search));
+  const { source, state, refresh, load, progress } = useHistory(initialExample?.source ?? '');
+  const currentExample = exampleForSource(source);
+  // The address names the example while it is shown, so it can be shared; other parameters stay.
+  useEffect(() => {
+    const search = searchWithExample(window.location.search, currentExample);
+    if (search !== window.location.search) {
+      window.history.replaceState(window.history.state, '', `${window.location.pathname}${search}${window.location.hash}`);
+    }
+  }, [currentExample]);
   // The address that is really loaded, e.g. github://owner/repo/budgetgate-history/history.json
   // when the reader typed owner/repo (#99). An invalid source stays as typed until the error shows.
   const resolvedSource = useMemo(() => {
@@ -1129,7 +1149,16 @@ function Dashboard() {
     switch (current.status) {
       case 'loading': return <LoadingScreen progress={progress} />;
       case 'rate-limited': return <RateLimitedScreen error={current.error} />;
-      case 'failed': return <ErrorScreen error={current.error} />;
+      case 'failed': return (
+        <ErrorScreen
+          error={current.error}
+          action={currentExample && (
+            <button type="button" onClick={() => applySource('')} className="glass-button mt-4 px-4 py-2 text-xs uppercase">
+              Back to sample data
+            </button>
+          )}
+        />
+      );
       case 'empty': return <EmptyScreen />;
       case 'index': return (
         <HistoryIndexView index={current.index} contracts={current.contracts} onOpen={openIndexedContract} />
@@ -1155,6 +1184,8 @@ function Dashboard() {
           selectedNetwork={selectedNetwork}
           onSelectNetwork={setSelectedNetwork}
           thresholds={thresholds}
+          example={currentExample}
+          onLoadSource={applySource}
         />
       );
     }

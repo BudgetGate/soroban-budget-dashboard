@@ -7,6 +7,7 @@ import type { Snapshot } from './api';
 import { RECENT_SOURCES_KEY } from './recentSources';
 import { explainFailedRequest } from './fetchFailure';
 import { NETWORK_GUIDE_URL } from './docsLinks';
+import { LIVE_EXAMPLES } from './examples';
 
 vi.mock('./api', async () => {
   const actual = await vi.importActual<typeof import('./api')>('./api');
@@ -196,5 +197,88 @@ describe('network label (#113)', () => {
     await screen.findByText('Resource use');
     expect(screen.getByRole('note', { name: 'Network changes' })).toHaveTextContent('testnet → mainnet at commit bbbbbbb');
     expect(latestCard()).toHaveTextContent(/Network\s*●\s*mainnet/);
+  });
+});
+
+describe('live examples (#104)', () => {
+  const [first, pinned] = LIVE_EXAMPLES;
+
+  it('offers the examples in the sample note and requests nothing before a button is used', async () => {
+    fetchHistory.mockResolvedValue({ snapshots: [snapshot('aaaaaaa', 100)] });
+    render(<App />);
+    const note = await screen.findByRole('note', { name: 'Sample data' });
+    for (const example of LIVE_EXAMPLES) {
+      expect(within(note).getByRole('button', { name: `Load ${example.title}` })).toBeInTheDocument();
+      expect(note).toHaveTextContent(example.summary);
+    }
+    expect(fetchHistory.mock.calls).toEqual([['']]);
+  });
+
+  it('loads an example, names the project, says it is real and when and where it was measured', async () => {
+    fetchHistory.mockImplementation(async source => ({ snapshots: [snapshot(source ? 'bbbbbbb' : 'aaaaaaa', 100, 'testnet', '2026-12-16T17:34:30Z')] }));
+    render(<App />);
+    const note = await screen.findByRole('note', { name: 'Sample data' });
+    fireEvent.click(within(note).getByRole('button', { name: `Load ${pinned.title}` }));
+
+    const panel = await screen.findByRole('note', { name: 'Real example' });
+    expect(fetchHistory).toHaveBeenLastCalledWith(pinned.source);
+    expect(panel).toHaveTextContent(`Real example: ${pinned.title}`);
+    expect(panel).toHaveTextContent('Real measurements, not sample data');
+    expect(within(panel).getByRole('link', { name: pinned.repository })).toHaveAttribute('href', `https://github.com/${pinned.repository}`);
+    expect(panel).toHaveTextContent('Latest snapshot measured');
+    expect(panel).toHaveTextContent('testnet');
+    expect(panel).toHaveTextContent(`?example=${pinned.id}`);
+    expect(screen.queryByRole('note', { name: 'Sample data' })).not.toBeInTheDocument();
+    expect(window.location.search).toBe(`?example=${pinned.id}`);
+
+    // The guide can be closed, stays closed, and can be opened again.
+    expect(within(panel).getByText(pinned.guide[0])).toBeInTheDocument();
+    fireEvent.click(within(panel).getByRole('button', { name: 'Close the guide' }));
+    expect(within(panel).queryByText(pinned.guide[0])).not.toBeInTheDocument();
+    expect(window.localStorage.getItem('soroban-budget-dashboard:example-guide-closed')).toBe('1');
+    fireEvent.click(within(panel).getByRole('button', { name: 'What to look at' }));
+    expect(within(panel).getByText(pinned.guide[0])).toBeInTheDocument();
+
+    fireEvent.click(within(panel).getByRole('button', { name: 'Back to sample data' }));
+    expect(await screen.findByRole('note', { name: 'Sample data' })).toBeInTheDocument();
+    expect(fetchHistory).toHaveBeenLastCalledWith('');
+    expect(window.location.search).toBe('');
+  });
+
+  it('shows the normal error with a way back to the sample when an example cannot be loaded', async () => {
+    fetchHistory.mockImplementation(async source => {
+      if (source) throw new Error('Failed to fetch history: HTTP 404');
+      return { snapshots: [snapshot('aaaaaaa', 100)] };
+    });
+    render(<App />);
+    fireEvent.click(within(await screen.findByRole('note', { name: 'Sample data' })).getByRole('button', { name: `Load ${first.title}` }));
+    expect(await screen.findByText('Failed to fetch history: HTTP 404')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Back to sample data' }));
+    expect(await screen.findByRole('note', { name: 'Sample data' })).toBeInTheDocument();
+  });
+
+  it('offers no way back on the error screen for a source that is not an example', async () => {
+    fetchHistory.mockRejectedValue(new Error('Failed to fetch history: HTTP 404'));
+    render(<App />);
+    applyUrl('https://example.test/history.json');
+    expect(await screen.findAllByText('Failed to fetch history: HTTP 404')).not.toHaveLength(0);
+    expect(screen.queryByRole('button', { name: 'Back to sample data' })).not.toBeInTheDocument();
+  });
+
+  it('opens an example directly from ?example=', async () => {
+    window.history.replaceState(null, '', `/?example=${pinned.id}`);
+    fetchHistory.mockResolvedValue({ snapshots: [snapshot('bbbbbbb', 100)] });
+    render(<App />);
+    expect(await screen.findByRole('note', { name: 'Real example' })).toBeInTheDocument();
+    expect(fetchHistory.mock.calls).toEqual([[pinned.source]]);
+  });
+
+  it('shows the sample for an unknown example and drops it from the address', async () => {
+    window.history.replaceState(null, '', '/?example=nope');
+    fetchHistory.mockResolvedValue({ snapshots: [snapshot('aaaaaaa', 100)] });
+    render(<App />);
+    expect(await screen.findByRole('note', { name: 'Sample data' })).toBeInTheDocument();
+    expect(fetchHistory.mock.calls).toEqual([['']]);
+    expect(window.location.search).toBe('');
   });
 });
