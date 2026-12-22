@@ -2,6 +2,7 @@ const en = {
   'language.label': 'Language',
   'language.en': 'English',
   'language.es': 'Español',
+  'nav.skip': 'Skip to content',
   'nav.docs': 'READ DOCS',
   'nav.shortcuts': 'SHORTCUTS',
   'app.subtitle': 'Soroban resource monitor',

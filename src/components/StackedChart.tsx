@@ -12,6 +12,7 @@ import { NumberSettingsContext } from '../numberContext';
 import { ReleaseMarkerLine, ReleaseMarkerList } from './ReleaseMarkers';
 import { pointLabel } from '../tooltipChange';
 import type { ReleaseMarker } from './ReleaseMarkers';
+import { COMMIT_AXIS, commitTick } from '../chartAxis';
 
 interface StackedChartProps {
   title: string;
@@ -88,7 +89,7 @@ function StackedChart({ title, unit, metric, snapshots, pinnedIndex, onHover, on
                 ))}
               </defs>
               <CartesianGrid strokeDasharray="2 2" stroke="color-mix(in_srgb,var(--accent)_10%,transparent)" vertical={false} />
-              <XAxis dataKey="commit" stroke="var(--accent)" tick={axisTick(large)} tickMargin={12} axisLine={{ stroke: 'var(--accent)', strokeOpacity: 0.3 }} tickLine={false} />
+              <XAxis dataKey="commit" {...COMMIT_AXIS} tickFormatter={commitTick} stroke="var(--accent)" tick={axisTick(large)} tickMargin={12} axisLine={{ stroke: 'var(--accent)', strokeOpacity: 0.3 }} tickLine={false} />
               <YAxis
                 stroke="var(--accent)"
                 tick={axisTick(large)}
