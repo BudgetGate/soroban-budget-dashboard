@@ -14,6 +14,8 @@ import { Num } from './Num';
 import { ALERT_GUIDE_URL } from '../docsLinks';
 import { useI18n } from '../i18n';
 import type { Translate } from '../i18n';
+import type { NetworkLabel } from '../networkLabel';
+import { NetworkBadge } from './NetworkBadge';
 
 const oneDecimal = (n: number) => formatDecimal(n);
 // The muted list names the value it was muted at in plain digits (#217).
@@ -87,11 +89,13 @@ interface TrendAlertsProps {
   sourceKey: string;
   // The limits the reader chose; the constants above are the defaults.
   thresholds?: Thresholds;
+  // The network of the latest snapshot the alerts read (#113).
+  network?: NetworkLabel;
 }
 
 // Functions trending toward a network cap or creeping up over several commits, which the
 // single-commit regression card cannot see.
-function TrendAlerts({ trends, capRuleApplies, snapshotCount, onSelect, sourceKey, thresholds = DEFAULT_THRESHOLDS }: TrendAlertsProps) {
+function TrendAlerts({ trends, capRuleApplies, snapshotCount, onSelect, sourceKey, thresholds = DEFAULT_THRESHOLDS, network }: TrendAlertsProps) {
   const [mutes, setMutes] = useState<Mutes>(() => loadMutes(sourceKey));
   const { t } = useI18n();
   const [showMuted, setShowMuted] = useState(false);
@@ -130,6 +134,11 @@ function TrendAlerts({ trends, capRuleApplies, snapshotCount, onSelect, sourceKe
         {flagged ? <TrendingUp className="w-5 h-5" /> : <CheckCircle2 className="w-5 h-5" />}
         <h2 className="text-sm font-bold tracking-widest uppercase">{t('alerts.title')}</h2>
       </div>
+      {network && (
+        <p className="text-[10px] text-accent/60 uppercase mb-3 flex flex-wrap items-center gap-2">
+          <span>{t('tables.network')}</span> <NetworkBadge label={network} />
+        </p>
+      )}
       {!hasComparison ? (
         <p className="text-xs text-accent/80">{t('alerts.needTwo')}</p>
       ) : flagged ? (

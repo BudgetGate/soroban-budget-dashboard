@@ -1377,9 +1377,9 @@ describe('Dashboard App UI Component', () => {
 
       expect(filename).toBe('budgetgate-sample-all.csv');
       expect(csv).toBe([
-        'commit,cpu_instructions (instructions),read_bytes (bytes),write_bytes (bytes),read_entries (entries),write_entries (entries)',
-        'aaaaaaa,100,0,0,,',
-        'bbbbbbb,0,0,0,,',
+        'commit,network,cpu_instructions (instructions),read_bytes (bytes),write_bytes (bytes),read_entries (entries),write_entries (entries)',
+        'aaaaaaa,testnet,100,0,0,,',
+        'bbbbbbb,testnet,0,0,0,,',
       ].join('\r\n') + '\r\n');
     });
 
@@ -1403,8 +1403,8 @@ describe('Dashboard App UI Component', () => {
       const { csv, filename } = await downloadCsv();
 
       expect(filename).toBe('budgetgate-BudgetGate-budgetgate-action-test-mint.csv');
-      expect(csv.split('\r\n')[0]).toBe('commit,cpu_instructions (instructions),read_bytes (bytes),write_bytes (bytes),read_entries (entries),write_entries (entries)');
-      expect(csv.split('\r\n').slice(1, 3)).toEqual(['aaaaaaa,100,0,0,,', 'bbbbbbb,120,0,0,,']);
+      expect(csv.split('\r\n')[0]).toBe('commit,network,cpu_instructions (instructions),read_bytes (bytes),write_bytes (bytes),read_entries (entries),write_entries (entries)');
+      expect(csv.split('\r\n').slice(1, 3)).toEqual(['aaaaaaa,testnet,100,0,0,,', 'bbbbbbb,testnet,120,0,0,,']);
     });
   });
 

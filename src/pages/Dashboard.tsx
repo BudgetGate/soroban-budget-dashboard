@@ -53,6 +53,9 @@ import { CHART_GUIDE_URL } from '../docsLinks';
 import { notMeasured } from '../historyFile';
 import { safeSource } from '../dataDetails';
 import { convertSourceLink } from '../sourceLinks';
+import { networkChanges, networkChangeText, networkExportText, networkLabel } from '../networkLabel';
+import { NetworkBadge } from '../components/NetworkBadge';
+import type { NetworkLabel } from '../networkLabel';
 import { historyOrderInfo } from '../snapshotOrder';
 import { useHistory } from '../useHistory';
 import ChangeControls from '../components/ChangeControls';
@@ -169,6 +172,15 @@ function HistoryView({ history, fetchInfo, selection: requestedSelection, onSele
     () => snapshots.slice(visibleRange.startIndex, visibleRange.endIndex + 1),
     [snapshots, visibleRange]
   );
+  // The networks of the charted snapshots, each once, for the charts' text (#113).
+  const shownNetworks = useMemo(() => {
+    const seen = new Map<string, NetworkLabel>();
+    for (const snapshot of visibleSnapshots) {
+      const label = networkLabel(snapshot);
+      if (!seen.has(label.full)) seen.set(label.full, label);
+    }
+    return [...seen.values()];
+  }, [visibleSnapshots]);
   // The range panel's overview: total CPU over the whole history.
   const panorama = useMemo(() => toChartPoints(snapshots, 'all'), [snapshots]);
   const selectedFunction = selection.length === 0 ? 'all' : selection.length === 1 ? selection[0] : null;
@@ -270,10 +282,17 @@ function HistoryView({ history, fetchInfo, selection: requestedSelection, onSele
     [snapshots, selection, changeBase]
   );
   // Written above a copied table: where the numbers come from.
+  // Each shown snapshot's network as the page writes it (#113): a placeholder "testnet" in an old
+  // snapshot is "not recorded", and a long passphrase is shortened with its full text kept.
+  const snapshotNetworks = useMemo(() => snapshots.map(networkLabel), [snapshots]);
+  const latestNetwork = snapshotNetworks[snapshotNetworks.length - 1];
+  // Where the network changes in the whole history, named in a note.
+  const historyNetworkChanges = useMemo(() => networkChanges(history.snapshots), [history.snapshots]);
   const exportContext = useMemo<ExportContext>(() => {
     const latest = snapshots[snapshots.length - 1];
-    return { source: sourceKey, commit: latest.commit_sha.substring(0, 7), generatedAt: latest.generated_at, network: latest.network };
-  }, [snapshots, sourceKey]);
+    const network = latestNetwork.kind === 'not-recorded' ? '' : networkExportText(latestNetwork);
+    return { source: sourceKey, commit: latest.commit_sha.substring(0, 7), generatedAt: latest.generated_at, network };
+  }, [snapshots, sourceKey, latestNetwork]);
   const trends = useMemo(() => findTrends(snapshots, thresholds), [snapshots, thresholds]);
   const capRuleUsable = useMemo(() => capRuleApplies(snapshots), [snapshots]);
   const regression = useMemo(() => detectRegressions(snapshots, thresholds.regressionLimitPct), [snapshots, thresholds.regressionLimitPct]);
@@ -336,7 +355,8 @@ function HistoryView({ history, fetchInfo, selection: requestedSelection, onSele
   }, [selectedFunction, chartData, visibleSnapshots, selection]);
   const downloadCsv = () => {
     const csvSelection = selectedFunction === 'all' ? [] : selectedFunction === null ? selection : [selectedFunction];
-    const csv = buildChartCsv(csvPoints, csvColumns);
+    const csvSnapshots = selectedFunction !== null ? chartSnapshots : visibleSnapshots;
+    const csv = buildChartCsv(csvPoints, csvColumns, csvSnapshots.map(snapshot => networkExportText(networkLabel(snapshot))));
     triggerDownload(chartCsvFilename(source, csvSelection), new Blob([csv], { type: 'text/csv;charset=utf-8' }));
   };
   // The largest rise, written as the tables write a change.
@@ -493,6 +513,15 @@ function HistoryView({ history, fetchInfo, selection: requestedSelection, onSele
         </p>
       )}
 
+      {historyNetworkChanges.length > 0 && (
+        <div role="note" aria-label="Network changes" className="glass-panel p-4 mb-8 border border-alert/40">
+          <h2 className="text-sm font-bold text-alert uppercase tracking-widest mb-1">The network changes in this history</h2>
+          <p className="text-xs text-accent/80 leading-relaxed">
+            {networkChangeText(historyNetworkChanges)}. Costs measured on different networks are not comparable; the function history marks each change.
+          </p>
+        </div>
+      )}
+
       {order && (order.reordered || order.repeated.length > 0) && (
         <div role="note" aria-label="Snapshot order" className="glass-panel p-4 mb-8 border border-s4/40 bg-s4/5">
           <h2 className="text-sm font-bold text-s4 uppercase tracking-widest mb-1">Snapshot order</h2>
@@ -530,7 +559,7 @@ function HistoryView({ history, fetchInfo, selection: requestedSelection, onSele
         regressionLimitPct={thresholds.regressionLimitPct}
       />
 
-      <TrendAlerts key={sourceKey} trends={trends} capRuleApplies={capRuleUsable} snapshotCount={snapshots.length} onSelect={onSelect} sourceKey={sourceKey} thresholds={thresholds} />
+      <TrendAlerts key={sourceKey} trends={trends} capRuleApplies={capRuleUsable} snapshotCount={snapshots.length} onSelect={onSelect} sourceKey={sourceKey} thresholds={thresholds} network={latestNetwork} />
 
       <LimitRanking summaries={summaries} onSelect={onSelect} />
 
@@ -557,6 +586,10 @@ function HistoryView({ history, fetchInfo, selection: requestedSelection, onSele
                 : selectedFunction === null
                   ? <>{t('dashboard.comparing')} <span className="normal-case">{selection.join(', ')}</span></>
                   : <>{t('dashboard.function')} <span className="normal-case">{selectedFunction}</span></>}
+            </p>
+            <p className="text-accent/60 text-xs mt-2 uppercase flex flex-wrap items-center gap-2">
+              <span>{t('tables.network')}</span>
+              {shownNetworks.map(label => <NetworkBadge key={label.full} label={label} />)}
             </p>
             {droppedSelection.length > 0 && (
               <p role="status" className="text-alert text-xs mt-2 uppercase">
@@ -926,6 +959,7 @@ function HistoryView({ history, fetchInfo, selection: requestedSelection, onSele
                 showMemory={showMemory}
                 mode={changeMode}
                 commitNotes={notes}
+                networks={snapshotNetworks}
               />
             ))
           )}
