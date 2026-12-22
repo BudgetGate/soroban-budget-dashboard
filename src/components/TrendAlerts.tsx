@@ -7,6 +7,8 @@ import { alertId, alertValue, canStoreMutes, loadMutes, muteStatus, saveMutes } 
 import type { MuteMode, Mutes } from '../mutedAlerts';
 import { DEFAULT_THRESHOLDS } from '../thresholds';
 import type { Thresholds } from '../thresholds';
+import type { SteadyFall } from '../improvements';
+import SteadyFalls from './SteadyFalls';
 import CapProjectionChart from './CapProjectionChart';
 import { formatDecimal, METRIC_UNITS, numberFormatter } from '../numbers';
 import { NumberSettingsContext } from '../numberContext';
@@ -91,11 +93,15 @@ interface TrendAlertsProps {
   thresholds?: Thresholds;
   // The network of the latest snapshot the alerts read (#113).
   network?: NetworkLabel;
+  // Falls over several commits, listed after the alerts and apart from them (#121).
+  falls?: SteadyFall[];
 }
+
+const NO_FALLS: SteadyFall[] = [];
 
 // Functions trending toward a network cap or creeping up over several commits, which the
 // single-commit regression card cannot see.
-function TrendAlerts({ trends, capRuleApplies, snapshotCount, onSelect, sourceKey, thresholds = DEFAULT_THRESHOLDS, network }: TrendAlertsProps) {
+function TrendAlerts({ trends, capRuleApplies, snapshotCount, onSelect, sourceKey, thresholds = DEFAULT_THRESHOLDS, network, falls = NO_FALLS }: TrendAlertsProps) {
   const [mutes, setMutes] = useState<Mutes>(() => loadMutes(sourceKey));
   const { t } = useI18n();
   const [showMuted, setShowMuted] = useState(false);
@@ -212,6 +218,7 @@ function TrendAlerts({ trends, capRuleApplies, snapshotCount, onSelect, sourceKe
       <a href={ALERT_GUIDE_URL} target="_blank" rel="noopener noreferrer" className="inline-block mt-2 text-xs text-accent underline hover:text-ink">
         {t('alerts.guide')}
       </a>
+      <SteadyFalls falls={falls} onSelect={onSelect} />
     </section>
   );
 }

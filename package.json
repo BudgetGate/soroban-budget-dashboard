@@ -17,6 +17,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "size": "node .github/scripts/bundle-size.mjs",
+    "link-preview": "node scripts/link-preview.mjs",
     "lint": "oxlint",
     "preview": "vite preview",
     "generate-history": "node scripts/generate-history.ts",
@@ -24,6 +25,7 @@
     "test:browser": "node tests/browser/run.mjs",
     "test:coverage": "vitest run --coverage",
     "test:headers": "node scripts/check-headers.mjs",
+    "test:page": "node scripts/check-page.ts",
     "screenshots": "node scripts/screenshots.mjs"
   },
   "dependencies": {

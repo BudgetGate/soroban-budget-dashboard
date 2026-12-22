@@ -1,3 +1,5 @@
+import { privacyEn } from './privacy';
+
 const en = {
   'language.label': 'Language',
   'language.en': 'English',
@@ -409,6 +411,32 @@ const en = {
   'details.copied': 'Copied.',
   'details.copyBlocked': 'This browser blocked copying: select the text below and copy it.',
   'details.textAria': 'Data details as text',
+  'falls.title': 'Largest falls',
+  'falls.latest': 'Cost fell',
+  'falls.latestReturn': 'Back to normal',
+  'falls.latestRule': 'Falls of more than {limit}% since the previous snapshot.',
+  'falls.caution': 'A fall can also mean that the function does less than before, so check what changed.',
+  'falls.more': 'and {count} more',
+  'falls.rule': 'Falls of more than {limit}% since the previous measurement, over the whole history. Falls to a new low come first, then those undone later, then those that only undo an earlier rise.',
+  'falls.none': 'No metric fell by more than {limit}% in this history.',
+  'falls.commit': 'Commit',
+  'falls.function': 'Function',
+  'falls.metric': 'Metric',
+  'falls.before': 'Before',
+  'falls.after': 'After',
+  'falls.change': 'Change',
+  'falls.meaning': 'Compared with earlier',
+  'falls.newLow': 'Lower than before',
+  'falls.undone': 'Undone at {commit}',
+  'falls.return': 'A return to normal: it was {value} at {commit}, before it rose.',
+  'falls.partReturn': 'Part of the way back to normal: it was {value} at {commit}, before it rose.',
+  'falls.open': 'Show history of {name} at commit {commit}',
+  'falls.showAll': 'Show all {count} falls',
+  'falls.showFirst': 'Show first {count}',
+  'falls.steady': 'Steady falls',
+  'falls.steadyLine': '{metric} fell in each of the last {count} measurements, {pct} in total.',
+  'falls.steadyRule': 'A steady fall is a metric that fell in each of the last {count} measurements and by {limit}% or more in total. It is not a warning.',
+  ...privacyEn,
 } as const;
 
 export default en;

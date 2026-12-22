@@ -1,3 +1,5 @@
+import { privacyEs } from './privacy';
+
 // Spanish texts. Keys follow en.ts; a test lists any key that is missing here.
 const es: Record<string, string> = {
   'language.label': 'Idioma',
@@ -410,6 +412,32 @@ const es: Record<string, string> = {
   'details.copied': 'Copiado.',
   'details.copyBlocked': 'Este navegador bloqueó la copia: selecciona el texto de abajo y cópialo.',
   'details.textAria': 'Detalles de los datos como texto',
+  'falls.title': 'Mayores bajadas',
+  'falls.latest': 'El coste bajó',
+  'falls.latestReturn': 'De vuelta a lo normal',
+  'falls.latestRule': 'Bajadas de más del {limit}% desde la instantánea anterior.',
+  'falls.caution': 'Una bajada también puede significar que la función hace menos que antes, así que revisa qué cambió.',
+  'falls.more': 'y {count} más',
+  'falls.rule': 'Bajadas de más del {limit}% desde la medición anterior, en todo el historial. Primero las que llegan a un nuevo mínimo, luego las que se deshicieron y después las que solo deshacen una subida anterior.',
+  'falls.none': 'Ninguna métrica bajó más del {limit}% en este historial.',
+  'falls.commit': 'Confirmación',
+  'falls.function': 'Función',
+  'falls.metric': 'Métrica',
+  'falls.before': 'Antes',
+  'falls.after': 'Después',
+  'falls.change': 'Cambio',
+  'falls.meaning': 'Comparado con lo anterior',
+  'falls.newLow': 'Más bajo que antes',
+  'falls.undone': 'Deshecho en {commit}',
+  'falls.return': 'Vuelta a lo normal: era {value} en {commit}, antes de subir.',
+  'falls.partReturn': 'Parte del camino de vuelta a lo normal: era {value} en {commit}, antes de subir.',
+  'falls.open': 'Mostrar historial de {name} en la confirmación {commit}',
+  'falls.showAll': 'Mostrar las {count} bajadas',
+  'falls.showFirst': 'Mostrar las primeras {count}',
+  'falls.steady': 'Bajadas sostenidas',
+  'falls.steadyLine': '{metric} bajó en cada una de las últimas {count} mediciones, {pct} en total.',
+  'falls.steadyRule': 'Una bajada sostenida es una métrica que bajó en cada una de las últimas {count} mediciones y al menos un {limit}% en total. No es una advertencia.',
+  ...privacyEs,
 };
 
 export default es;

@@ -51,6 +51,8 @@ import { TimeSettingsContext } from '../timeContext';
 import { formatTime, loadTimeSettings, saveTimeSettings } from '../time';
 import type { TimeSettings } from '../time';
 import { CAP_WARNING_PCT, capRuleApplies, findTrends } from '../trends';
+import { latestFalls, steadyFalls } from '../improvements';
+import BestFalls from '../components/BestFalls';
 import { clearRecentSources, forgetRecentSource, loadRecentSources, rememberRecentSource } from '../recentSources';
 import { CHART_GUIDE_URL } from '../docsLinks';
 import { notMeasured } from '../historyFile';
@@ -317,6 +319,8 @@ function HistoryView({ history, fetchInfo, selection: requestedSelection, onSele
   const capRuleUsable = useMemo(() => capRuleApplies(snapshots), [snapshots]);
   const regression = useMemo(() => detectRegressions(snapshots, thresholds.regressionLimitPct), [snapshots, thresholds.regressionLimitPct]);
   const offenders = useMemo(() => regressionOffenders(snapshots, thresholds.regressionLimitPct), [snapshots, thresholds.regressionLimitPct]);
+  const falls = useMemo(() => latestFalls(snapshots), [snapshots]);
+  const slowFalls = useMemo(() => steadyFalls(snapshots), [snapshots]);
   const repo = useMemo(() => githubRepoFromUrl(source), [source]);
   // Release tags (#137): nothing is requested from GitHub until the reader presses the button.
   const [releaseStatus, setReleaseStatus] = useState<'idle' | 'loading' | 'ready' | 'failed'>('idle');
@@ -605,13 +609,14 @@ function HistoryView({ history, fetchInfo, selection: requestedSelection, onSele
         latestSnapshot={snapshots[snapshots.length - 1]}
         regression={regression}
         offenders={offenders}
+        falls={falls}
         onSelect={onSelect}
         functionCount={allFunctions.length}
         regressionDetail={regressionDetail}
         regressionLimitPct={thresholds.regressionLimitPct}
       />
 
-      <TrendAlerts key={sourceKey} trends={trends} capRuleApplies={capRuleUsable} snapshotCount={snapshots.length} onSelect={onSelect} sourceKey={sourceKey} thresholds={thresholds} network={latestNetwork} />
+      <TrendAlerts key={sourceKey} trends={trends} capRuleApplies={capRuleUsable} snapshotCount={snapshots.length} onSelect={onSelect} sourceKey={sourceKey} thresholds={thresholds} network={latestNetwork} falls={slowFalls} />
 
       <LimitRanking summaries={summaries} onSelect={onSelect} />
 
@@ -620,6 +625,8 @@ function HistoryView({ history, fetchInfo, selection: requestedSelection, onSele
       <FunctionChanges snapshots={snapshots} onSelect={onSelect} />
 
       <JumpLog snapshots={snapshots} limitPct={thresholds.regressionLimitPct} onOpen={openJump} />
+
+      <BestFalls snapshots={snapshots} onOpen={openJump} />
 
       <CommitNotes commits={noteCommits} notes={notes} saved={notesSaved} onSetNote={setNote} onImport={importNotes} />
       {snapshots.length > 1 && <ReleaseSummary snapshots={snapshots} sourceKey={sourceKey} />}

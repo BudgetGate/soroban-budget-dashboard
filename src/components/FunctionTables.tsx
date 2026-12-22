@@ -30,6 +30,7 @@ import type { NetworkLabel } from '../networkLabel';
 import { NetworkBadge } from './NetworkBadge';
 import { nextSort, parseStoredSort, sortHistoryRows, sortSummaries } from '../tableSort';
 import type { HistorySortKey, MetricSortBy, SortSpec, SortState, SummarySortKey } from '../tableSort';
+import { canStoreMutes } from '../mutedAlerts';
 import ScrollBox from './ScrollBox';
 
 const NOT_IN_LATEST = 'not in latest snapshot';
@@ -670,6 +671,8 @@ function FunctionsTableView({ summaries, onSelect, sourceKey, repo, context, sho
       ? (value as '' | FunctionGroupSeparator)
       : '';
     setChoice({ sourceKey, separator: next });
+    // The key holds the address, so an address that may carry a token is not stored.
+    if (!canStoreMutes(sourceKey)) return;
     try {
       window.localStorage.setItem(groupingStorageKey(sourceKey), next);
     } catch {
