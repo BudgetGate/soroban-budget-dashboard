@@ -4,7 +4,8 @@ import { RefreshCw, X } from 'lucide-react';
 import { useI18n } from '../i18n';
 
 interface SourceFormProps {
-  onApply: (url: string) => void;
+  // Returns the address that is loaded; a page link is shown as the file address it became (#100).
+  onApply: (url: string) => string | void;
   // Sources that loaded before, newest first; offered as a list when the field has focus.
   recentSources: string[];
   onRemoveRecent: (url: string) => void;
@@ -93,7 +94,10 @@ function SourceForm({ onApply, recentSources, onRemoveRecent, onClearRecent, ref
           onKeyDown={handleKeyDown}
         />
         <button
-          onClick={() => onApply(url)}
+          onClick={() => {
+            const loaded = onApply(url);
+            if (typeof loaded === 'string' && loaded !== url) setUrl(loaded);
+          }}
           className="glass-button px-4 py-3 flex items-center justify-center font-medium border-l border-accent/40"
           aria-label={t('source.refresh')}
         >

@@ -1,4 +1,6 @@
 import { attachHistoryOrder, orderSnapshots } from './snapshotOrder';
+import { convertSourceLink, notFoundHint } from './sourceLinks';
+import type { SourceLink } from './sourceLinks';
 
 export interface SnapshotFunction {
   name: string;
@@ -184,6 +186,8 @@ export interface DataSourceResolution {
   shorthand: boolean;
   owner?: string;
   repo?: string;
+  // Set when a page link was rewritten to the file's address (#100).
+  link?: Extract<SourceLink, { kind: 'converted' }>;
 }
 
 function validRepoPart(value: string): boolean {
@@ -220,6 +224,9 @@ export function parseDataSource(input: string): DataSourceResolution {
         }
       }
     }
+    const link = convertSourceLink(trimmed);
+    if (link.kind === 'unsupported') throw new Error(link.message);
+    if (link.kind === 'converted') return { url: link.url, shorthand: false, link };
     return { url: trimmed, shorthand: false };
   }
 
@@ -677,7 +684,8 @@ async function readSourceJson(dataSourceUrl: string, now: () => number, onProgre
     if (rateLimit) throw rateLimit;
     // HTTP/2 responses have no status text, so the status code is always shown.
     const status = response.statusText ? `HTTP ${response.status} ${response.statusText}` : `HTTP ${response.status}`;
-    throw new Error(`Failed to fetch history: ${status}`);
+    const hint = response.status === 404 ? notFoundHint(resolved.url) : null;
+    throw new Error(`Failed to fetch history: ${status}${hint ? `. ${hint}` : ''}`);
   }
   return { data: parseJson(await readTextLimited(resolved.url, response, onProgress)), fetchedAt: now(), freshUntil: 0 };
 }

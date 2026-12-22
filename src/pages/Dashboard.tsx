@@ -52,6 +52,7 @@ import { clearRecentSources, forgetRecentSource, loadRecentSources, rememberRece
 import { CHART_GUIDE_URL } from '../docsLinks';
 import { notMeasured } from '../historyFile';
 import { safeSource } from '../dataDetails';
+import { convertSourceLink } from '../sourceLinks';
 import { historyOrderInfo } from '../snapshotOrder';
 import { useHistory } from '../useHistory';
 import ChangeControls from '../components/ChangeControls';
@@ -1005,13 +1006,21 @@ function Dashboard() {
   // Another source shows the whole history and its newest network; reloading the same source keeps
   // the range until new data arrives (the range belongs to the history it was chosen on).
   const [indexSource, setIndexSource] = useState<string | null>(null);
-  const applySource = useCallback((next: string, keepIndex = false) => {
+  // What happened to a page link the reader entered (#100): it is loaded, kept and shown as the
+  // file's own address, and any token in it is gone before it reaches the page's state.
+  const [linkNote, setLinkNote] = useState<{ url: string; note: string; tokenRemoved: boolean } | null>(null);
+  // Returns the address that is loaded, so the form can show it in place of a page link.
+  const applySource = useCallback((typed: string, keepIndex = false): string => {
+    const link = convertSourceLink(typed);
+    const next = link.kind === 'converted' ? link.url : typed;
+    setLinkNote(link.kind === 'converted' ? { url: link.url, note: link.note, tokenRemoved: link.tokenRemoved } : null);
     if (next !== source) {
       setRange(null);
       setSelectedNetwork(null);
     }
     if (!keepIndex) setIndexSource(null);
     load(next);
+    return next;
   }, [source, load]);
 
   // The index a contract was opened from, so the reader can go back to its overview. Loading any
@@ -1127,6 +1136,15 @@ function Dashboard() {
           <TimeControls settings={timeSettings} onChange={changeTimeSettings} />
           <ThresholdSettings thresholds={thresholds} onChange={changeThresholds} />
           {refresh?.status === 'failed' && <RefreshFailed refresh={refresh} />}
+          {linkNote && linkNote.url === source && (
+            <div role="status" aria-label="Address converted" className={`glass-panel p-4 text-xs leading-relaxed ${linkNote.tokenRemoved ? 'border border-alert bg-alert/5' : ''}`}>
+              <p className={`font-bold uppercase tracking-widest mb-1 ${linkNote.tokenRemoved ? 'text-alert' : 'text-accent'}`}>
+                {linkNote.tokenRemoved ? 'Access token removed from the address' : 'Page address changed to the file address'}
+              </p>
+              <p className="text-accent/80">{linkNote.note}</p>
+              <p className="text-accent/80 mt-1 break-all">Address used: <span className="text-ink">{linkNote.url}</span></p>
+            </div>
+          )}
           {indexSource && source !== indexSource && (
             <button
               type="button"
