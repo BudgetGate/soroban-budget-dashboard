@@ -2841,12 +2841,14 @@ describe('data details', () => {
     render(<App />);
     await screen.findByRole('region', { name: 'Functions' });
     await loadSource('https://raw.githubusercontent.com/o/r/main/history.json?token=GHSAT0SECRET');
-    await waitFor(() => expect(fetchHistory).toHaveBeenLastCalledWith('https://raw.githubusercontent.com/o/r/main/history.json?token=GHSAT0SECRET'));
+    // The token is removed before the address is loaded (#100), so it never reaches the panel.
+    await waitFor(() => expect(fetchHistory).toHaveBeenLastCalledWith('https://raw.githubusercontent.com/o/r/main/history.json'));
     await screen.findByRole('region', { name: 'Functions' });
 
     expect(panel()).not.toHaveAttribute('open');
     expect(within(panel()).getByText(/2 snapshots/)).toBeInTheDocument();
-    expect(panel()).toHaveTextContent('Sourcehttps://raw.githubusercontent.com/o/r/main/history.json?token=[hidden]');
+    expect(panel()).toHaveTextContent('Sourcehttps://raw.githubusercontent.com/o/r/main/history.json');
+    expect(panel()).not.toHaveTextContent('token');
     expect(panel()).toHaveTextContent('Snapshots2');
     expect(panel()).toHaveTextContent('Period2026-08-01T12:00:00Z to 2026-08-01T12:00:00Z');
     expect(panel()).toHaveTextContent('Networkstestnet');
