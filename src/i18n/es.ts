@@ -3,6 +3,7 @@ const es: Record<string, string> = {
   'language.label': 'Idioma',
   'language.en': 'English',
   'language.es': 'Español',
+  'nav.skip': 'Saltar al contenido',
   'nav.docs': 'LEER DOCS',
   'nav.shortcuts': 'ATAJOS',
   'app.subtitle': 'Monitor de recursos de Soroban',

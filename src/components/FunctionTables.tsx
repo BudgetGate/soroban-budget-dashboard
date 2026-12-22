@@ -23,9 +23,11 @@ import HelpTip from './HelpTip';
 import { helpFor } from '../metricHelp';
 import type { MetricHelp } from '../metricHelp';
 import { useI18n } from '../i18n';
+import { FUNCTIONS_HEADING_ID, historyHeadingId } from '../focusTargets';
 import type { Translate } from '../i18n';
 import { nextSort, parseStoredSort, sortHistoryRows, sortSummaries } from '../tableSort';
 import type { HistorySortKey, MetricSortBy, SortSpec, SortState, SummarySortKey } from '../tableSort';
+import ScrollBox from './ScrollBox';
 
 const NOT_IN_LATEST = 'not in latest snapshot';
 const NOT_IN_SNAPSHOT = 'Not in this snapshot';
@@ -446,6 +448,7 @@ function SummaryCard({ summary: { name, latest, inLatestSnapshot, recent, stabil
           <button
             type="button"
             onClick={() => onSelect(name)}
+            data-open-history={name}
             className="flex items-center gap-1 text-accent font-bold hover:underline"
             aria-label={`Show history of ${name}`}
           >
@@ -546,7 +549,7 @@ function SummaryTable({
         ))}
       </ul>
     ) : (
-    <div className="relative overflow-x-auto">
+    <ScrollBox label={caption}>
       <table className="w-full border-collapse font-mono">
         <caption className="sr-only">{caption}</caption>
         <thead>
@@ -567,6 +570,7 @@ function SummaryTable({
                 <button
                   type="button"
                   onClick={() => onSelect(name)}
+                  data-open-history={name}
                   className="flex items-center gap-1 text-accent font-bold hover:underline"
                   aria-label={t('tables.showHistory', { name })}
                 >
@@ -597,7 +601,7 @@ function SummaryTable({
           ))}
         </tbody>
       </table>
-    </div>
+    </ScrollBox>
     )}
     </>
   );
@@ -674,7 +678,7 @@ function FunctionsTableView({ summaries, onSelect, sourceKey, repo, context, sho
     <section className="p-6 bg-surface/40 border-t border-accent/20" aria-label={t('tables.functions')}>
       <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-4 mb-4">
         <div>
-          <h3 className="text-sm font-bold text-accent uppercase tracking-widest mb-1 flex items-center gap-2">
+          <h3 id={FUNCTIONS_HEADING_ID} tabIndex={-1} className="text-sm font-bold text-accent uppercase tracking-widest mb-1 flex items-center gap-2 outline-none">
             <ListTree className="w-4 h-4" /> {t('tables.functions')}
           </h3>
           <p className="text-[10px] text-accent/50 uppercase">
@@ -923,7 +927,8 @@ const HistoryRow = memo(function HistoryRow({ row, index, highlighted, pinned, f
 interface FunctionHistoryTableProps {
   name: string;
   rows: FunctionRow[];
-  onBack: () => void;
+  // Called with this history's function, so focus can return to that function's row.
+  onBack: (name: string) => void;
   context: ExportContext;
   // The GitHub repository to link commits to; null when the source is not a GitHub history.
   repo: GithubRepo | null;
@@ -953,7 +958,7 @@ function FunctionHistoryTableView({ name, rows, onBack, context, repo, highlight
     <section id={`function-history-${name}`} className="p-6 bg-surface/40 border-t border-accent/20" aria-label={`History of ${name}`}>
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
         <div>
-          <h3 className="text-sm font-bold text-accent uppercase tracking-widest mb-1 flex items-center gap-2">
+          <h3 id={historyHeadingId(name)} tabIndex={-1} className="text-sm font-bold text-accent uppercase tracking-widest mb-1 flex items-center gap-2 outline-none">
             <History className="w-4 h-4" /> {t('tables.history')} <span className="normal-case">{name}</span>
           </h3>
           <p className="text-[10px] text-accent/50 uppercase">
@@ -961,7 +966,7 @@ function FunctionHistoryTableView({ name, rows, onBack, context, repo, highlight
           </p>
           <p className="text-[10px] text-accent/50 mt-1 max-w-3xl">{t('tables.capNote')}</p>
         </div>
-        <button type="button" onClick={onBack} className="glass-button px-4 py-2 flex items-center gap-2 text-xs whitespace-nowrap">
+        <button type="button" onClick={() => onBack(name)} className="glass-button px-4 py-2 flex items-center gap-2 text-xs whitespace-nowrap">
           <ArrowLeft className="w-4 h-4" /> {t('tables.allFunctionsButton')}
         </button>
       </div>
@@ -1003,7 +1008,7 @@ function FunctionHistoryTableView({ name, rows, onBack, context, repo, highlight
           })}
         </ul>
       ) : (
-      <div className="relative overflow-x-auto">
+      <ScrollBox label={`Snapshots of ${name}`}>
         <table className="w-full border-collapse font-mono">
           <thead>
             <tr className="border-b border-accent/20">
@@ -1036,7 +1041,7 @@ function FunctionHistoryTableView({ name, rows, onBack, context, repo, highlight
             })}
           </tbody>
         </table>
-      </div>
+      </ScrollBox>
       )}
     </section>
   );
@@ -1101,7 +1106,7 @@ export function SnapshotDetails({ detail, index, count, onMove, onClose }: Snaps
       {detail.functions.length === 0 ? (
         <p className="text-xs text-accent/60 uppercase">{t('tables.noFunctionsSnapshot')}</p>
       ) : (
-        <div className="relative overflow-x-auto">
+        <ScrollBox label="Functions in this snapshot">
           <table className="w-full border-collapse font-mono">
             <thead>
               <tr className="border-b border-accent/20">
@@ -1126,7 +1131,7 @@ export function SnapshotDetails({ detail, index, count, onMove, onClose }: Snaps
               ))}
             </tbody>
           </table>
-        </div>
+        </ScrollBox>
       )}
     </section>
   );
