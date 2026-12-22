@@ -55,7 +55,7 @@ describe('page links (#100)', () => {
     const note = await screen.findByRole('status', { name: 'Address converted' });
     expect(note).toHaveTextContent('GitHub file page');
     expect(note).toHaveTextContent(raw);
-    expect(fetchHistory).toHaveBeenLastCalledWith(raw);
+    expect(fetchHistory).toHaveBeenLastCalledWith(raw, undefined, undefined, expect.any(AbortSignal));
     expect(screen.getByPlaceholderText('Data source URL')).toHaveValue(raw);
   });
 
@@ -68,7 +68,7 @@ describe('page links (#100)', () => {
     const note = await screen.findByRole('status', { name: 'Address converted' });
     expect(note).toHaveTextContent('Access token removed');
     await screen.findByText('Resource use');
-    expect(fetchHistory).toHaveBeenLastCalledWith('https://raw.githubusercontent.com/o/r/main/history.json');
+    expect(fetchHistory).toHaveBeenLastCalledWith('https://raw.githubusercontent.com/o/r/main/history.json', undefined, undefined, expect.any(AbortSignal));
     expect(document.body.innerHTML).not.toContain('GHSAT0SECRETVALUE');
     expect(window.localStorage.getItem(RECENT_SOURCES_KEY)).toContain('raw.githubusercontent.com/o/r/main/history.json');
     expect(JSON.stringify({ ...window.localStorage })).not.toContain('GHSAT0SECRETVALUE');
@@ -82,7 +82,7 @@ describe('page links (#100)', () => {
     applyUrl('https://example.test/history.json');
     await screen.findByText(/Loaded from/);
     expect(screen.queryByRole('status', { name: 'Address converted' })).not.toBeInTheDocument();
-    expect(fetchHistory).toHaveBeenLastCalledWith('https://example.test/history.json');
+    expect(fetchHistory).toHaveBeenLastCalledWith('https://example.test/history.json', undefined, undefined, expect.any(AbortSignal));
   });
 });
 
@@ -211,7 +211,7 @@ describe('live examples (#104)', () => {
       expect(within(note).getByRole('button', { name: `Load ${example.title}` })).toBeInTheDocument();
       expect(note).toHaveTextContent(example.summary);
     }
-    expect(fetchHistory.mock.calls).toEqual([['']]);
+    expect(fetchHistory.mock.calls).toEqual([['', undefined, undefined, expect.any(AbortSignal)]]);
   });
 
   it('loads an example, names the project, says it is real and when and where it was measured', async () => {
@@ -221,7 +221,7 @@ describe('live examples (#104)', () => {
     fireEvent.click(within(note).getByRole('button', { name: `Load ${pinned.title}` }));
 
     const panel = await screen.findByRole('note', { name: 'Real example' });
-    expect(fetchHistory).toHaveBeenLastCalledWith(pinned.source);
+    expect(fetchHistory).toHaveBeenLastCalledWith(pinned.source, undefined, undefined, expect.any(AbortSignal));
     expect(panel).toHaveTextContent(`Real example: ${pinned.title}`);
     expect(panel).toHaveTextContent('Real measurements, not sample data');
     expect(within(panel).getByRole('link', { name: pinned.repository })).toHaveAttribute('href', `https://github.com/${pinned.repository}`);
@@ -241,7 +241,7 @@ describe('live examples (#104)', () => {
 
     fireEvent.click(within(panel).getByRole('button', { name: 'Back to sample data' }));
     expect(await screen.findByRole('note', { name: 'Sample data' })).toBeInTheDocument();
-    expect(fetchHistory).toHaveBeenLastCalledWith('');
+    expect(fetchHistory).toHaveBeenLastCalledWith('', undefined, undefined, expect.any(AbortSignal));
     expect(window.location.search).toBe('');
   });
 
@@ -270,7 +270,7 @@ describe('live examples (#104)', () => {
     fetchHistory.mockResolvedValue({ snapshots: [snapshot('bbbbbbb', 100)] });
     render(<App />);
     expect(await screen.findByRole('note', { name: 'Real example' })).toBeInTheDocument();
-    expect(fetchHistory.mock.calls).toEqual([[pinned.source]]);
+    expect(fetchHistory.mock.calls).toEqual([[pinned.source, undefined, undefined, expect.any(AbortSignal)]]);
   });
 
   it('shows the sample for an unknown example and drops it from the address', async () => {
@@ -278,7 +278,7 @@ describe('live examples (#104)', () => {
     fetchHistory.mockResolvedValue({ snapshots: [snapshot('aaaaaaa', 100)] });
     render(<App />);
     expect(await screen.findByRole('note', { name: 'Sample data' })).toBeInTheDocument();
-    expect(fetchHistory.mock.calls).toEqual([['']]);
+    expect(fetchHistory.mock.calls).toEqual([['', undefined, undefined, expect.any(AbortSignal)]]);
     expect(window.location.search).toBe('');
   });
 });
