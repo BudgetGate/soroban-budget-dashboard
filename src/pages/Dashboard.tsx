@@ -10,6 +10,7 @@ import type { CsvColumn } from '../export';
 import Header from '../components/Header';
 import DownloadHistory from '../components/DownloadHistory';
 import RefreshFailed from '../components/RefreshFailed';
+import AutoReloadStopped from '../components/AutoReloadStopped';
 import ErrorBoundary from '../components/ErrorBoundary';
 import CompareProjects from '../components/CompareProjects';
 import CompareLocalSnapshot from '../components/CompareLocalSnapshot';
@@ -68,6 +69,7 @@ import type { LiveExample } from '../examples';
 import type { NetworkLabel } from '../networkLabel';
 import { historyOrderInfo } from '../snapshotOrder';
 import { useHistory } from '../useHistory';
+import { useAutoReload } from '../useAutoReload';
 import ChangeControls from '../components/ChangeControls';
 import { formatChange, loadChangeMode, saveChangeMode } from '../changeFormat';
 import type { ChangeMode } from '../changeFormat';
@@ -1267,6 +1269,17 @@ function Dashboard({ onSourceKind }: { onSourceKind: (kind: SourceKind) => void 
   }, [state, selectedNetwork, thresholds.regressionLimitPct]);
   usePageTitle(pageState, resolvedSource, selection, refresh?.status === 'refreshing');
 
+  // The automatic reload (#144): off until the reader turns it on, running only while a loaded
+  // history can be reloaded, and stopping for good after repeated errors.
+  const reload = useCallback(() => load(source), [load, source]);
+  const autoReload = useAutoReload({
+    canRun: !local && state.status === 'ready' && source !== '',
+    reloading: refresh?.status === 'refreshing',
+    refresh,
+    fetchInfo: state.status === 'ready' ? state.fetchInfo : null,
+    reload,
+  });
+
   const historyView = (history: SnapshotHistory, fetchInfo: FetchInfo | null, source: string, sourceKey: string) => (
     <HistoryView
       history={history}
@@ -1342,7 +1355,7 @@ function Dashboard({ onSourceKind }: { onSourceKind: (kind: SourceKind) => void 
       onDrop={onDrop}
     >
       <a href="#main-content" className="skip-link bg-surface text-accent border-2 border-accent px-4 py-3 font-bold uppercase tracking-widest" data-print="hide" onClick={skipToContent}>{t('nav.skip')}</a>
-      <Header initialSource={initialSource} onApplySource={applySource} recentSources={recentSources} onRemoveRecent={removeRecent} onClearRecent={clearRecent} onShowShortcuts={() => setHelpOpen(true)} refreshing={refresh?.status === 'refreshing'} onLocalFile={openLocalFile} />
+      <Header initialSource={initialSource} onApplySource={applySource} recentSources={recentSources} onRemoveRecent={removeRecent} onClearRecent={clearRecent} onShowShortcuts={() => setHelpOpen(true)} refreshing={refresh?.status === 'refreshing'} onLocalFile={openLocalFile} autoReload={autoReload.enabled} onToggleAutoReload={() => autoReload.setEnabled(!autoReload.enabled)} autoReloadDisabled={Boolean(local) || source === ''} />
       {helpOpen && <ShortcutsHelp enabled={shortcutsEnabled} onEnabledChange={changeShortcutsEnabled} onClose={() => setHelpOpen(false)} />}
 
       <TimeSettingsContext.Provider value={{ ...timeSettings, locale: language }}>
@@ -1350,7 +1363,10 @@ function Dashboard({ onSourceKind }: { onSourceKind: (kind: SourceKind) => void 
           <WhatsNew />
           <TimeControls settings={timeSettings} onChange={changeTimeSettings} />
           <ThresholdSettings thresholds={thresholds} onChange={changeThresholds} />
-          {refresh?.status === 'failed' && <RefreshFailed refresh={refresh} />}
+          {/* After repeated errors the automatic reload's own banner replaces the plain one. */}
+          {autoReload.stopped
+            ? <AutoReloadStopped stopped={autoReload.stopped} onRetry={() => autoReload.setEnabled(true)} />
+            : refresh?.status === 'failed' && <RefreshFailed refresh={refresh} />}
           {linkNote && linkNote.url === source && (
             <div role="status" aria-label="Address converted" className={`glass-panel p-4 text-xs leading-relaxed ${linkNote.tokenRemoved ? 'border border-alert bg-alert/5' : ''}`}>
               <p className={`font-bold uppercase tracking-widest mb-1 ${linkNote.tokenRemoved ? 'text-alert' : 'text-accent'}`}>

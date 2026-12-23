@@ -1,4 +1,4 @@
-import { Activity, BookOpen, Keyboard } from 'lucide-react';
+import { Activity, BookOpen, Keyboard, RefreshCw } from 'lucide-react';
 import SourceForm from './SourceForm';
 import ThemeSwitch from './ThemeSwitch';
 import { useTheme } from '../useTheme';
@@ -16,9 +16,13 @@ interface HeaderProps {
   onShowShortcuts: () => void;
   refreshing: boolean;
   onLocalFile: (file: File) => void;
+  autoReload?: boolean;
+  onToggleAutoReload?: () => void;
+  // Without a loaded source there is nothing to reload automatically.
+  autoReloadDisabled?: boolean;
 }
 
-function Header({ initialSource, onApplySource, recentSources, onRemoveRecent, onClearRecent, onShowShortcuts, refreshing, onLocalFile }: HeaderProps) {
+function Header({ initialSource, onApplySource, recentSources, onRemoveRecent, onClearRecent, onShowShortcuts, refreshing, onLocalFile, autoReload = false, onToggleAutoReload, autoReloadDisabled = true }: HeaderProps) {
   const { t, language, setLanguage } = useI18n();
   const [choice, setChoice] = useTheme();
   return (
@@ -68,6 +72,20 @@ function Header({ initialSource, onApplySource, recentSources, onRemoveRecent, o
         >
           <Keyboard className="w-4 h-4" />
           {t('nav.shortcuts')}
+        </button>
+
+        <button
+          type="button"
+          aria-pressed={autoReload}
+          onClick={onToggleAutoReload}
+          disabled={autoReloadDisabled}
+          title={autoReloadDisabled
+            ? 'Load a data source first to turn automatic reload on.'
+            : 'Reload the history automatically while this tab is visible.'}
+          className={`glass-button px-4 py-3 flex items-center justify-center gap-2 whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed ${autoReload ? 'underline font-bold' : ''}`}
+        >
+          <RefreshCw className="w-4 h-4" />
+          AUTO RELOAD
         </button>
 
         <ThemeSwitch choice={choice} onChoose={setChoice} />
