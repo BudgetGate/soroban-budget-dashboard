@@ -111,7 +111,7 @@ describe('automatic history reload', () => {
     await advance(119_000);
     expect(fetchHistory).not.toHaveBeenCalled();
     await advance(2_000);
-    expect(fetchHistory).toHaveBeenCalledExactlyOnceWith(SOURCE);
+    expect(fetchHistory).toHaveBeenCalledExactlyOnceWith(SOURCE, undefined, undefined, expect.any(AbortSignal));
 
     toggle();
     expect(button).toHaveAttribute('aria-pressed', 'false');
@@ -130,7 +130,7 @@ describe('automatic history reload', () => {
     await advance(299_999);
     expect(fetchHistory).not.toHaveBeenCalled();
     await advance(1);
-    expect(fetchHistory).toHaveBeenCalledExactlyOnceWith(SOURCE);
+    expect(fetchHistory).toHaveBeenCalledExactlyOnceWith(SOURCE, undefined, undefined, expect.any(AbortSignal));
   });
 
   it('pauses while the tab is hidden and reloads a due copy as soon as it is visible again', async () => {
@@ -143,7 +143,7 @@ describe('automatic history reload', () => {
 
     setHidden(false);
     await advance(0);
-    expect(fetchHistory).toHaveBeenCalledExactlyOnceWith(SOURCE);
+    expect(fetchHistory).toHaveBeenCalledExactlyOnceWith(SOURCE, undefined, undefined, expect.any(AbortSignal));
   });
 
   it('keeps the selected function and scroll position when new data arrives', async () => {
