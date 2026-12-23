@@ -61,7 +61,7 @@ function HelpTip({ help }: { help: MetricHelp }) {
         aria-expanded={open}
         aria-controls={open ? id : undefined}
         onClick={toggle}
-        className="inline-flex align-middle ml-1 p-1 text-[#00ff9d]/70 hover:text-[#00ff9d] normal-case"
+        className="inline-flex align-middle ml-1 p-1 text-soft hover:text-accent normal-case"
       >
         <CircleHelp className="w-3.5 h-3.5" aria-hidden="true" />
       </button>
@@ -72,10 +72,10 @@ function HelpTip({ help }: { help: MetricHelp }) {
           role="region"
           aria-label={`Explanation of ${help.label}`}
           style={{ position: 'fixed', top: place.top, left: place.left, width: Math.min(WIDTH, window.innerWidth - 16) }}
-          className="z-50 p-3 bg-black border border-[#00ff9d]/60 text-xs text-[#00ff9d]/90 font-mono font-normal normal-case tracking-normal leading-relaxed text-left whitespace-normal shadow-[0_0_20px_rgba(0,255,157,0.2)]"
+          className="z-50 p-3 bg-surface border border-accent/60 text-xs text-soft font-mono font-normal normal-case tracking-normal leading-relaxed text-left whitespace-normal shadow-[0_0_20px_color-mix(in_srgb,var(--accent)_20%,transparent)]"
         >
           <p>{help.text}</p>
-          <a className="block mt-2 underline text-[#00ff9d]" href={DOCS_URL} target="_blank" rel="noreferrer">
+          <a className="block mt-2 underline text-accent" href={DOCS_URL} target="_blank" rel="noreferrer">
             More in the docs
           </a>
         </div>

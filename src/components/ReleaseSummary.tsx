@@ -16,7 +16,7 @@ function snapshotLabel(s: Snapshot, index: number): string {
   return `#${index + 1} · ${commit} · ${date}`;
 }
 
-const selectClass = 'glass-input text-[#00ff9d] text-xs px-2 py-1 outline-none cursor-pointer font-mono bg-[#030303] max-w-full min-w-0';
+const selectClass = 'glass-input text-accent text-xs px-2 py-1 outline-none cursor-pointer font-mono bg-surface max-w-full min-w-0';
 
 /**
  * A short Markdown text for release notes between two snapshots the user picks: the history
@@ -37,27 +37,27 @@ function ReleaseSummary({ snapshots, sourceKey }: ReleaseSummaryProps) {
   );
 
   const options = snapshots.map((s, i) => (
-    <option key={i} value={i} className="bg-[#030303]">{snapshotLabel(s, i)}</option>
+    <option key={i} value={i} className="bg-surface">{snapshotLabel(s, i)}</option>
   ));
 
   return (
-    <section aria-label="Release summary" className="glass-panel p-6 mb-8 font-mono border border-[#00ff9d]/30">
-      <div className="flex items-center gap-2 mb-2 text-[#00ff9d]">
+    <section aria-label="Release summary" className="glass-panel p-6 mb-8 font-mono border border-accent/30">
+      <div className="flex items-center gap-2 mb-2 text-accent">
         <ScrollText className="w-5 h-5" />
         <h2 className="text-sm font-bold tracking-widest uppercase">Release summary</h2>
       </div>
-      <p className="text-xs text-[#00ff9d]/70 mb-4">
+      <p className="text-xs text-accent/70 mb-4">
         Pick the snapshots of two releases for a short Markdown text: what got cheaper, what got dearer and by how much.
       </p>
 
       <div className="flex flex-wrap items-center gap-3 mb-4">
-        <label className="text-[10px] text-[#00ff9d]/70 uppercase tracking-widest flex flex-wrap items-center gap-2 max-w-full min-w-0">
+        <label className="text-[10px] text-accent/70 uppercase tracking-widest flex flex-wrap items-center gap-2 max-w-full min-w-0">
           From
           <select aria-label="Release summary start" value={from} onChange={e => setStart(Number(e.target.value))} className={selectClass}>
             {options}
           </select>
         </label>
-        <label className="text-[10px] text-[#00ff9d]/70 uppercase tracking-widest flex flex-wrap items-center gap-2 max-w-full min-w-0">
+        <label className="text-[10px] text-accent/70 uppercase tracking-widest flex flex-wrap items-center gap-2 max-w-full min-w-0">
           To
           <select aria-label="Release summary end" value={to} onChange={e => setEnd(Number(e.target.value))} className={selectClass}>
             {options}
@@ -67,13 +67,13 @@ function ReleaseSummary({ snapshots, sourceKey }: ReleaseSummaryProps) {
 
       {from < to ? (
         <>
-          <pre role="group" aria-label="Release summary text" className="text-[11px] text-[#00ff9d]/90 whitespace-pre-wrap break-words border border-[#00ff9d]/20 p-3 mb-2">
+          <pre role="group" aria-label="Release summary text" className="text-[11px] text-accent/90 whitespace-pre-wrap break-words border border-accent/20 p-3 mb-2">
             {text}
           </pre>
           <CopyActions options={[{ label: 'Markdown', description: 'Copy the release summary as Markdown', text: () => text }]} prefix="Copy summary as" />
         </>
       ) : (
-        <p role="alert" className="text-xs text-[#ff0080]">
+        <p role="alert" className="text-xs text-alert">
           {from === to ? 'Pick two different snapshots.' : 'The start is newer than the end. Pick an older start.'}
         </p>
       )}

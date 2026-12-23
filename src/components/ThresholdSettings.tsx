@@ -62,15 +62,15 @@ function ThresholdSettings({ thresholds, onChange }: ThresholdSettingsProps) {
   const hasErrors = Object.keys(errors).length > 0;
 
   return (
-    <section aria-label="Alert limits" className="glass-panel p-6 mb-8 font-mono border border-[#00ff9d]/30">
+    <section aria-label="Alert limits" className="glass-panel p-6 mb-8 font-mono border border-accent/30">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
-        <h2 className="text-sm font-bold tracking-widest uppercase text-[#00ff9d]">Alert limits</h2>
-        <p className="text-[10px] text-[#00ff9d]/60 uppercase">
+        <h2 className="text-sm font-bold tracking-widest uppercase text-accent">Alert limits</h2>
+        <p className="text-[10px] text-accent/60 uppercase">
           Kept in this browser. Defaults: {DEFAULT_THRESHOLDS.regressionLimitPct}% regression, {DEFAULT_THRESHOLDS.capWarningPct}% cap level, {DEFAULT_THRESHOLDS.creepTotalPct}% creep.
         </p>
       </div>
       {custom && (
-        <p role="status" className="text-xs text-[#ff0080] mb-3">
+        <p role="status" className="text-xs text-alert mb-3">
           Custom limits are in use: regression {thresholds.regressionLimitPct}%, cap level {thresholds.capWarningPct}%, creep {thresholds.creepTotalPct}%.
           These differ from the defaults ({DEFAULT_THRESHOLDS.regressionLimitPct}% / {DEFAULT_THRESHOLDS.capWarningPct}% / {DEFAULT_THRESHOLDS.creepTotalPct}%).
         </p>
@@ -79,7 +79,7 @@ function ThresholdSettings({ thresholds, onChange }: ThresholdSettingsProps) {
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           {THRESHOLD_FIELDS.map(({ key, label, hint }) => (
             <div key={key}>
-              <label htmlFor={`threshold-${key}`} className="block text-xs text-[#00ff9d] font-bold uppercase tracking-widest mb-1">
+              <label htmlFor={`threshold-${key}`} className="block text-xs text-accent font-bold uppercase tracking-widest mb-1">
                 {label}
               </label>
               <input
@@ -91,18 +91,18 @@ function ThresholdSettings({ thresholds, onChange }: ThresholdSettingsProps) {
                 aria-invalid={errors[key] ? true : undefined}
                 aria-describedby={errors[key] ? `threshold-${key}-error` : `threshold-${key}-hint`}
                 onChange={event => setDraft(current => ({ ...current, [key]: event.target.value }))}
-                className="glass-input text-[#00ff9d] text-xs block w-full p-2 outline-none font-mono"
+                className="glass-input text-accent text-xs block w-full p-2 outline-none font-mono"
               />
               {errors[key] ? (
-                <p id={`threshold-${key}-error`} className="text-[10px] text-[#ff0080] mt-1">{errors[key]}</p>
+                <p id={`threshold-${key}-error`} className="text-[10px] text-alert mt-1">{errors[key]}</p>
               ) : (
-                <p id={`threshold-${key}-hint`} className="text-[10px] text-[#00ff9d]/50 mt-1">{hint}</p>
+                <p id={`threshold-${key}-hint`} className="text-[10px] text-accent/50 mt-1">{hint}</p>
               )}
             </div>
           ))}
         </div>
         {hasErrors && (
-          <p role="alert" className="text-xs text-[#ff0080]">
+          <p role="alert" className="text-xs text-alert">
             The limits were not changed. Fix the highlighted fields and try again.
           </p>
         )}

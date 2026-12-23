@@ -2,9 +2,10 @@ import { useEffect, useMemo, useState } from 'react';
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { fetchSnapshotHistory } from '../api';
 import type { Snapshot, SnapshotHistory } from '../api';
-import { METRIC_KEYS, METRIC_LABELS, summarizeNetworks, toChartPoints } from '../metrics';
+import { METRIC_KEYS, METRIC_LABELS, toChartPoints } from '../metrics';
 import type { MetricKey } from '../metrics';
 import { METRIC_UNITS, exactNumber, shortNumber } from '../numbers';
+import { networkView } from '../networks';
 
 // The read-only chart page (#196). Everything comes from the address:
 //   /embed.html?source=<history URL>&function=<name>[&metric=<metric>]
@@ -49,11 +50,7 @@ type LoadState =
 
 // The snapshots of one network, so values from different networks are never drawn together.
 function sameNetworkSnapshots(history: SnapshotHistory): Snapshot[] {
-  const recorded = history.snapshots.filter(snapshot => snapshot.network);
-  const groups = summarizeNetworks(recorded);
-  if (groups.length <= 1) return history.snapshots;
-  const network = groups[groups.length - 1].network;
-  return history.snapshots.filter(snapshot => snapshot.network === network);
+  return networkView(history.snapshots, null).snapshots;
 }
 
 const NUMBER_SETTINGS = { compact: true, kib: false, locale: 'en-US' };
@@ -100,58 +97,58 @@ export default function Embed({ search = window.location.search }: { search?: st
   const heading = params.functionName ? `${params.functionName} · ${METRIC_LABELS[metric]}` : 'Budget Gate chart';
 
   return (
-    <main className="min-h-screen bg-[#030303] text-[#00ff9d] font-mono p-4">
+    <main className="min-h-screen bg-surface text-accent font-mono p-4">
       <header className="flex flex-wrap items-baseline justify-between gap-2 mb-3">
         <h1 className="text-sm font-bold uppercase tracking-widest break-words">{heading}</h1>
-        <a href="/" target="_top" className="text-xs underline text-[#00ff9d]/80 hover:text-[#00ff9d]">
+        <a href="/" target="_top" className="text-xs underline text-accent/80 hover:text-accent">
           Open the full dashboard
         </a>
       </header>
       {params.error ? (
-        <p role="alert" className="text-xs text-[#ff0080]">{params.error}</p>
+        <p role="alert" className="text-xs text-alert">{params.error}</p>
       ) : state.status === 'loading' ? (
         <p className="text-xs uppercase tracking-widest">Loading the data...</p>
       ) : state.status === 'failed' ? (
-        <div role="alert" className="text-xs text-[#ff0080]">
+        <div role="alert" className="text-xs text-alert">
           <p className="font-bold uppercase mb-1">The data could not be loaded</p>
           <p>{state.message}</p>
         </div>
       ) : chart === null ? null : 'problem' in chart ? (
-        <p role="note" className="text-xs text-[#ff0080]">{chart.problem}</p>
+        <p role="note" className="text-xs text-alert">{chart.problem}</p>
       ) : (
         <>
           <div className="h-[280px] w-full" role="img" aria-label={`${heading} over ${chart.data.length} snapshots`}>
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={chart.data} margin={{ top: 10, right: 20, left: 8, bottom: 8 }}>
-                <CartesianGrid strokeDasharray="2 2" stroke="rgba(0,255,157,0.1)" vertical={false} />
+                <CartesianGrid strokeDasharray="2 2" stroke="color-mix(in srgb, var(--accent) 10%, transparent)" vertical={false} />
                 <XAxis
                   dataKey="commit"
-                  stroke="#00ff9d"
-                  tick={{ fill: '#00ff9d', fontSize: 10, fontFamily: 'monospace' }}
+                  stroke="var(--accent)"
+                  tick={{ fill: 'var(--accent)', fontSize: 10, fontFamily: 'monospace' }}
                   tickMargin={10}
-                  axisLine={{ stroke: '#00ff9d', strokeOpacity: 0.3 }}
+                  axisLine={{ stroke: 'var(--accent)', strokeOpacity: 0.3 }}
                   tickLine={false}
                 />
                 <YAxis
-                  stroke="#00ff9d"
-                  tick={{ fill: '#00ff9d', fontSize: 10, fontFamily: 'monospace' }}
+                  stroke="var(--accent)"
+                  tick={{ fill: 'var(--accent)', fontSize: 10, fontFamily: 'monospace' }}
                   tickFormatter={(value: number) => shortNumber(value, unit, NUMBER_SETTINGS)}
-                  axisLine={{ stroke: '#00ff9d', strokeOpacity: 0.3 }}
+                  axisLine={{ stroke: 'var(--accent)', strokeOpacity: 0.3 }}
                   tickLine={false}
                   tickMargin={10}
                   domain={['auto', 'auto']}
-                  label={{ value: unit, angle: -90, position: 'insideLeft', fill: '#00ff9d', fontSize: 10, fontFamily: 'monospace' }}
+                  label={{ value: unit, angle: -90, position: 'insideLeft', fill: 'var(--accent)', fontSize: 10, fontFamily: 'monospace' }}
                 />
                 <Tooltip
                   contentStyle={{
-                    backgroundColor: 'rgba(3, 3, 3, 0.9)',
-                    border: '1px solid #00ff9d',
+                    backgroundColor: 'var(--tooltip-bg)',
+                    border: '1px solid var(--accent)',
                     borderRadius: '0px',
                     padding: '10px',
                     fontFamily: 'monospace',
                   }}
-                  itemStyle={{ color: '#ffffff', fontSize: '12px' }}
-                  labelStyle={{ color: '#00ff9d', fontWeight: 'bold', fontSize: '12px' }}
+                  itemStyle={{ color: 'var(--ink)', fontSize: '12px' }}
+                  labelStyle={{ color: 'var(--accent)', fontWeight: 'bold', fontSize: '12px' }}
                   formatter={(value) => exactNumber(Number(value), unit, NUMBER_SETTINGS.locale)}
                   isAnimationActive={false}
                 />
@@ -159,10 +156,10 @@ export default function Embed({ search = window.location.search }: { search?: st
                   type="step"
                   dataKey="value"
                   name={METRIC_LABELS[metric]}
-                  stroke="#00ff9d"
+                  stroke="var(--accent)"
                   strokeWidth={2}
-                  dot={{ r: 3, fill: '#00ff9d' }}
-                  activeDot={{ r: 5, fill: '#00ff9d' }}
+                  dot={{ r: 3, fill: 'var(--accent)' }}
+                  activeDot={{ r: 5, fill: 'var(--accent)' }}
                   isAnimationActive={false}
                 />
               </LineChart>

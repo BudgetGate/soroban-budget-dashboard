@@ -31,7 +31,7 @@ function SeriesLegend({ title, series, hidden, onToggle, onOnly, onShowAll, refu
               aria-disabled={last || undefined}
               title={last ? 'At least one line has to stay visible' : shown ? `Hide ${s.name}` : `Show ${s.name}`}
               onClick={() => onToggle(s.key)}
-              className={`inline-flex items-center gap-2 px-2 py-1 border ${shown ? 'border-[#00ff9d]/40 text-[#00ff9d]' : 'border-dashed border-[#00ff9d]/40 text-[#00ff9d]/60'} ${last ? 'cursor-not-allowed' : 'hover:border-[#00ff9d]'}`}
+              className={`inline-flex items-center gap-2 px-2 py-1 border ${shown ? 'border-accent/40 text-accent' : 'border-dashed border-accent/40 text-dim'} ${last ? 'cursor-not-allowed' : 'hover:border-accent'}`}
             >
               <svg width="24" height="8" aria-hidden="true" className="shrink-0">
                 <line x1="0" y1="4" x2="24" y2="4" stroke={s.color} strokeWidth="2" strokeDasharray={s.dash} opacity={shown ? 1 : 0.3} />
@@ -43,14 +43,14 @@ function SeriesLegend({ title, series, hidden, onToggle, onOnly, onShowAll, refu
               type="button"
               aria-label={alone ? 'Show all lines' : `Show only ${s.name}`}
               onClick={() => (alone ? onShowAll() : onOnly(s.key))}
-              className="px-1 text-[10px] uppercase text-[#00ff9d]/70 underline hover:text-white"
+              className="px-1 text-[10px] uppercase text-soft underline hover:text-ink"
             >
               {alone ? 'all' : 'only'}
             </button>
           </span>
         );
       })}
-      <p role="status" className="w-full text-center text-[10px] uppercase text-[#00ff9d]/70">
+      <p role="status" className="w-full text-center text-[10px] uppercase text-soft">
         {refused ? 'At least one line has to stay visible.' : visibleCount < series.length ? `Showing ${visibleCount} of ${series.length} lines.` : ''}
       </p>
     </div>

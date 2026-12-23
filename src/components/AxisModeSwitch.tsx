@@ -28,9 +28,9 @@ export default function AxisModeSwitch({ label, value, onChange, logDisabledReas
           <label
             key={mode}
             title={disabled ? logDisabledReason : undefined}
-            className={`px-2 py-1 border border-[#00ff9d]/40 -ml-px first:ml-0 has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-[#00ff9d] ${
-              checked ? 'bg-[#00ff9d] text-black font-bold' : 'text-[#00ff9d]'
-            } ${disabled ? 'opacity-40 cursor-not-allowed' : checked ? 'cursor-pointer' : 'cursor-pointer hover:bg-[#00ff9d]/10'}`}
+            className={`px-2 py-1 border border-accent/40 -ml-px first:ml-0 has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-accent ${
+              checked ? 'bg-accent text-on-accent font-bold' : 'text-accent'
+            } ${disabled ? 'opacity-40 cursor-not-allowed' : checked ? 'cursor-pointer' : 'cursor-pointer hover:bg-accent/10'}`}
           >
             <input
               type="radio"

@@ -27,7 +27,7 @@ export default function CopyActions({ options, prefix = 'Copy as' }: { options: 
   return (
     <div className="text-xs font-mono">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="text-[10px] text-[#00ff9d]/60 uppercase tracking-widest flex items-center gap-1">
+        <span className="text-[10px] text-dim uppercase tracking-widest flex items-center gap-1">
           <Copy className="w-3 h-3" aria-hidden /> {prefix}
         </span>
         {options.map(option => (
@@ -42,7 +42,7 @@ export default function CopyActions({ options, prefix = 'Copy as' }: { options: 
           </button>
         ))}
       </div>
-      <p role="status" className="mt-1 text-[10px] text-[#00ff9d]/70 min-h-[1em]">
+      <p role="status" className="mt-1 text-[10px] text-soft min-h-[1em]">
         {result?.kind === 'copied' && `Copied as ${result.label}.`}
         {result?.kind === 'blocked' && `The clipboard is blocked here. Select the ${result.label} text below and copy it by hand.`}
       </p>
@@ -55,7 +55,7 @@ export default function CopyActions({ options, prefix = 'Copy as' }: { options: 
             value={result.text}
             onFocus={event => event.currentTarget.select()}
             rows={Math.min(12, result.text.split('\n').length)}
-            className="glass-input w-full mt-1 p-2 text-[11px] text-[#00ff9d] font-mono whitespace-pre"
+            className="glass-input w-full mt-1 p-2 text-[11px] text-accent font-mono whitespace-pre"
           />
         </>
       )}

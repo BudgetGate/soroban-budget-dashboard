@@ -1,4 +1,8 @@
 import { attachHistoryOrder, orderSnapshots } from './snapshotOrder';
+import { convertSourceLink, notFoundHint } from './sourceLinks';
+import type { SourceLink } from './sourceLinks';
+import { explainFailedRequest, loginRedirectError, watchPolicyViolations } from './fetchFailure';
+import type { FailureContext } from './fetchFailure';
 
 export interface SnapshotFunction {
   name: string;
@@ -28,6 +32,40 @@ export interface SnapshotHistory {
   // on load, so it can be anything.
   dashboard_note?: unknown;
 }
+
+export interface FetchInfo {
+  fetchedAt: Date;
+  freshUntil: Date;
+}
+
+// An index lists several histories in one project (see README, "Several histories in one project").
+// A name is only a label; a path is relative to the index file and is checked before it is used.
+export interface HistoryIndexEntry {
+  name: string;
+  path: string;
+}
+
+export interface HistoryIndex {
+  // Present in the documented versioned form; a bare list has none.
+  version?: 1;
+  entries: HistoryIndexEntry[];
+}
+
+// One contract of an index. Loading is fault-isolated: every entry gets a state of its own, and an
+// unreadable or invalid history leaves the others alone. A resolved source has no query or token.
+export interface ContractLoad {
+  name: string;
+  path: string;
+  source: string;
+  status: 'ready' | 'empty' | 'rate-limited' | 'failed';
+  history: SnapshotHistory | null;
+  error: Error | null;
+  fetchInfo: FetchInfo | null;
+}
+
+export type HistorySet =
+  | { kind: 'history'; history: SnapshotHistory }
+  | { kind: 'index'; index: HistoryIndex; contracts: ContractLoad[] };
 
 // Built-in sample history, shown with a "Sample data" note until a data source URL is entered.
 // Its numbers are invented examples, not measurements.
@@ -99,6 +137,128 @@ export class RateLimitError extends Error {
     this.name = 'RateLimitError';
     this.retryAt = retryAt;
   }
+}
+
+// A history larger than this is refused while it is still loading (#110). A realistic history of
+// 200 snapshots with 50 functions is about 2.2 MB (200 * 50 * ~220 bytes per function entry),
+// so 10 MiB leaves room for longer names and extra fields while keeping the tab responsive.
+export const MAX_HISTORY_BYTES = 10 * 1024 * 1024;
+// A request that takes longer than this is cancelled by the loader and ends with a clear message (#109).
+export const REQUEST_TIMEOUT_MS = 30_000;
+export const MAX_HISTORY_LABEL = '10 MiB';
+export const DEFAULT_HISTORY_BRANCH = 'budgetgate-history';
+export const DEFAULT_HISTORY_FILE = 'history.json';
+
+// Progress of a history download: bytes received and the total when the server sent one.
+export interface LoadProgress {
+  received: number;
+  total: number | null;
+}
+
+export type ProgressCallback = (received: number, total: number | null) => void;
+
+type ProgressListener = (source: string, received: number, total: number | null) => void;
+const progressListeners = new Set<ProgressListener>();
+
+// Lets the loading screen follow a history download without changing fetchSnapshotHistory's
+// arguments (tests mock that function with the source alone).
+export function subscribeHistoryProgress(listener: ProgressListener): () => void {
+  progressListeners.add(listener);
+  return () => { progressListeners.delete(listener); };
+}
+
+function reportProgress(source: string, onProgress: ProgressCallback | undefined, received: number, total: number | null): void {
+  onProgress?.(received, total);
+  for (const listener of progressListeners) listener(source, received, total);
+}
+
+class HistoryTooLargeError extends Error {
+  constructor(decompressed = false) {
+    super(decompressed
+      ? `This history expands to more than the ${MAX_HISTORY_LABEL} limit (${MAX_HISTORY_BYTES.toLocaleString('en-US')} bytes) when decompressed. Use a shorter history: limit the snapshots the Budget Gate Action keeps, or start a new history file.`
+      : `This history is larger than the ${MAX_HISTORY_LABEL} limit (${MAX_HISTORY_BYTES.toLocaleString('en-US')} bytes). A history of 200 snapshots with 50 functions is about 2.2 MB. Use a shorter history: limit the snapshots the Budget Gate Action keeps, or start a new history file.`);
+    this.name = 'HistoryTooLargeError';
+  }
+}
+
+class RepoHistoryNotFoundError extends Error {}
+
+const INVALID_SOURCE_MESSAGE = 'Enter a GitHub repository as owner/repo or https://github.com/owner/repo, a github:// address, or an https:// address to a history.json file.';
+
+// A GitHub repository from owner/repo or https://github.com/owner/repo. Other addresses keep
+// their full form so another branch or file path still works.
+export interface DataSourceResolution {
+  url: string;
+  shorthand: boolean;
+  owner?: string;
+  repo?: string;
+  // Set when a page link was rewritten to the file's address (#100).
+  link?: Extract<SourceLink, { kind: 'converted' }>;
+}
+
+function validRepoPart(value: string): boolean {
+  return value !== '.' && value !== '..' && /^[A-Za-z0-9_.-]+$/.test(value);
+}
+
+function repoShorthandUrl(owner: string, repo: string): string {
+  return `github://${owner}/${repo}/${DEFAULT_HISTORY_BRANCH}/${DEFAULT_HISTORY_FILE}`;
+}
+
+// Turns owner/repo and https://github.com/owner/repo into the github:// address of history.json on
+// the budgetgate-history branch (#99). Throws a clear message for input that is neither a repository
+// nor an address.
+export function parseDataSource(input: string): DataSourceResolution {
+  const trimmed = input.trim();
+  if (trimmed === '') return { url: '', shorthand: false };
+  if (trimmed.startsWith('github://')) return { url: trimmed, shorthand: false };
+
+  if (/^https?:\/\//i.test(trimmed)) {
+    let url: URL;
+    try {
+      url = new URL(trimmed);
+    } catch {
+      throw new Error(INVALID_SOURCE_MESSAGE);
+    }
+    if (url.hostname === 'github.com' || url.hostname === 'www.github.com') {
+      const parts = url.pathname.split('/').filter(Boolean);
+      if (parts.length === 2) {
+        const owner = decodeSegment(parts[0]);
+        const repoName = decodeSegment(parts[1].replace(/\.git$/i, ''));
+        if (owner && repoName && validRepoPart(owner) && validRepoPart(repoName)) {
+          const repo = repoName;
+          return { url: repoShorthandUrl(owner, repo), shorthand: true, owner, repo };
+        }
+      }
+    }
+    const link = convertSourceLink(trimmed);
+    if (link.kind === 'unsupported') throw new Error(link.message);
+    if (link.kind === 'converted') return { url: link.url, shorthand: false, link };
+    return { url: trimmed, shorthand: false };
+  }
+
+  if (trimmed.includes('://')) throw new Error(INVALID_SOURCE_MESSAGE);
+  const parts = trimmed.split('/');
+  if (parts.length === 2 && validRepoPart(parts[0]) && validRepoPart(parts[1])) {
+    const [owner, repo] = parts;
+    return { url: repoShorthandUrl(owner, repo), shorthand: true, owner, repo };
+  }
+  throw new Error(INVALID_SOURCE_MESSAGE);
+}
+
+// The repository named in the page's own address, as in /?source=owner/repo, which 404.html links to.
+// Only the owner/repo form is read: a full address could carry a token, which does not belong in a link.
+export function sourceFromSearch(search: string): string {
+  const source = new URLSearchParams(search).get('source')?.trim() ?? '';
+  try {
+    return !source.includes('://') && parseDataSource(source).shorthand ? source : '';
+  } catch {
+    return '';
+  }
+}
+
+// The URL that fetchSnapshotHistory reads.
+export function resolveDataSource(input: string): string {
+  return parseDataSource(input).url;
 }
 
 type HeaderLookup = (name: string) => string | null;
@@ -241,6 +401,47 @@ export function parseHistory(data: unknown): SnapshotHistory {
   throw new Error('The data source is not a snapshot history: expected an object with a "snapshots" array, a single snapshot, or a list of snapshots.');
 }
 
+// Reads a history from text already held in the page (a local file): the same JSON check and the
+// same parseHistory checks and messages as a loaded source. Nothing is fetched or uploaded.
+export function parseHistoryText(text: string): SnapshotHistory {
+  let data: unknown;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    throw new Error('The data source did not return JSON. Check that the URL points to a history or snapshot JSON file.');
+  }
+  return parseHistory(data);
+}
+
+// Reads a snapshot file written by core's --output-json. This is local only: the file's text has
+// already been read in the browser, and nothing here fetches or sends it anywhere. A local snapshot
+// is one snapshot object, not a history wrapper or a list. Values the file does not report stay
+// null; none is replaced with 0.
+export function parseLocalSnapshot(text: string, historyNetwork?: string): Snapshot {
+  let data: unknown;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    throw new Error('Local snapshot: the file is not JSON.');
+  }
+  if (!isRecord(data) || Array.isArray(data) || 'snapshots' in data || !('schema_version' in data) || !('functions' in data)) {
+    throw new Error('Local snapshot: expected one snapshot object written by --output-json, with "schema_version" and "functions".');
+  }
+  let snapshot: Snapshot;
+  try {
+    snapshot = parseHistory(data).snapshots[0];
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : String(error);
+    throw new Error(`Local snapshot: ${message}`);
+  }
+  if (historyNetwork !== undefined && snapshot.network !== historyNetwork) {
+    const local = snapshot.network || 'an unnamed network';
+    const history = historyNetwork || 'an unnamed network';
+    throw new Error(`Local snapshot was measured on ${local}, but the loaded history is on ${history}. Costs on different networks are not comparable.`);
+  }
+  return snapshot;
+}
+
 // The reason in a GitHub error response, with its documentation link when there is one.
 function githubErrorMessage(body: string): string {
   try {
@@ -272,6 +473,12 @@ function decodeSegment(segment: string): string | null {
 // Any other source has no repository to link to, so it returns null; a repo is never guessed.
 export function githubRepoFromUrl(dataSourceUrl: string): GithubRepo | null {
   if (!dataSourceUrl) return null;
+  try {
+    const parsed = parseDataSource(dataSourceUrl);
+    if (parsed.owner && parsed.repo) return { owner: parsed.owner, repo: parsed.repo };
+  } catch {
+    // Not a shorthand or repository page: check the full GitHub forms below.
+  }
   if (dataSourceUrl.startsWith('github://')) {
     const parts = dataSourceUrl.slice('github://'.length).split('/');
     if (parts.length < 4 || parts[0] === '' || parts[1] === '') return null;
@@ -293,6 +500,110 @@ export function githubRepoFromUrl(dataSourceUrl: string): GithubRepo | null {
   return owner && repo ? { owner, repo } : null;
 }
 
+// Gzip is detected from these bytes, not from a .gz file name: a server may decompress a file on
+// the fly, and a compressed file may be served under any name (#145).
+const GZIP_MAGIC = [0x1f, 0x8b] as const;
+
+function isGzip(prefix: number[]): boolean {
+  return prefix[0] === GZIP_MAGIC[0] && prefix[1] === GZIP_MAGIC[1];
+}
+
+function joinBytes(chunks: Uint8Array[], total: number): Uint8Array<ArrayBuffer> {
+  const joined = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    joined.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return joined;
+}
+
+// Decompresses with the browser's own DecompressionStream, without a library. The output is read
+// in chunks so a damaged file or a gzip bomb is stopped before the whole result is held in memory.
+async function decompressGzip(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
+  if (typeof DecompressionStream === 'undefined') {
+    throw new Error('This browser cannot read compressed histories because it does not support DecompressionStream. Use a recent browser, or open an uncompressed history.json file.');
+  }
+  const source = new ReadableStream({
+    start(controller) {
+      controller.enqueue(bytes);
+      controller.close();
+    },
+  });
+  let reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    reader = source.pipeThrough(new DecompressionStream('gzip')).getReader();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > MAX_HISTORY_BYTES) {
+        await reader.cancel().catch(() => undefined);
+        throw new HistoryTooLargeError(true);
+      }
+      chunks.push(value);
+    }
+  } catch (error: unknown) {
+    if (error instanceof HistoryTooLargeError) throw error;
+    throw new Error('The compressed history is damaged or is not valid gzip data. Check the file and try again.');
+  } finally {
+    reader?.releaseLock();
+  }
+  return new TextDecoder().decode(joinBytes(chunks, total));
+}
+
+// Reads a response as text while keeping at most MAX_HISTORY_BYTES of raw and decompressed data in
+// memory. The read stops as soon as a chunk crosses the limit, also when the server sent no
+// content-length (#110). Plain JSON is decoded as it arrives; gzip is detected from its first two
+// bytes and decompressed before the usual JSON check.
+async function readTextLimited(source: string, response: Response, onProgress?: ProgressCallback): Promise<string> {
+  const declaredHeader = response.headers.get('content-length');
+  const declared = declaredHeader !== null && /^\d+$/.test(declaredHeader) ? Number(declaredHeader) : null;
+  if (declared !== null && declared > MAX_HISTORY_BYTES) throw new HistoryTooLargeError();
+
+  if (!response.body) {
+    const text = await response.text();
+    const received = new TextEncoder().encode(text).byteLength;
+    if (received > MAX_HISTORY_BYTES) throw new HistoryTooLargeError();
+    reportProgress(source, onProgress, received, received);
+    return text;
+  }
+
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  const magic: number[] = [];
+  let received = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      received += value.byteLength;
+      if (received > MAX_HISTORY_BYTES) {
+        await reader.cancel().catch(() => undefined);
+        throw new HistoryTooLargeError();
+      }
+      chunks.push(value);
+      if (magic.length < GZIP_MAGIC.length) {
+        for (const byte of value) {
+          magic.push(byte);
+          if (magic.length === GZIP_MAGIC.length) break;
+        }
+      }
+      reportProgress(source, onProgress, received, declared);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  if (isGzip(magic)) return decompressGzip(joinBytes(chunks, received));
+
+  const decoder = new TextDecoder();
+  let text = '';
+  for (const chunk of chunks) text += decoder.decode(chunk, { stream: true });
+  return text + decoder.decode();
+}
+
 // The Contents API address of a file. Each name is encoded, so one with a space, "#" or "?" works.
 function contentsUrl(owner: string, repo: string, ref: string, path: string): string {
   const [o, r, p, q] = [owner, repo, path, ref].map(encodeURIComponent);
@@ -303,7 +614,7 @@ function contentsUrl(owner: string, repo: string, ref: string, path: string): st
 // answers 304 Not Modified (checked 2026-10-28), so a result is reused for as long as the
 // response's Cache-Control max-age says it is fresh (60 s on the Contents API), not asked again.
 interface GithubCacheEntry {
-  history: SnapshotHistory;
+  data: unknown;
   fetchedAt: number;
   freshUntil: number;
 }
@@ -319,44 +630,127 @@ export function maxAgeSeconds(cacheControl: string | null | undefined): number {
 
 // When a github:// URL was last fetched, and until when that result is reused.
 export function githubFetchInfo(dataSourceUrl: string): { fetchedAt: Date; freshUntil: Date } | null {
-  const entry = githubCache.get(dataSourceUrl);
+  let key = dataSourceUrl;
+  try {
+    key = resolveDataSource(dataSourceUrl);
+  } catch {
+    // Keep the given key; an invalid source has nothing cached.
+  }
+  const entry = githubCache.get(key);
   return entry ? { fetchedAt: new Date(entry.fetchedAt), freshUntil: new Date(entry.freshUntil) } : null;
 }
 
 export function clearGithubCache(): void {
   githubCache.clear();
+  githubTagCache.clear();
+}
+
+export interface GithubTag {
+  name: string;
+  commit: string;
+}
+
+interface GithubTagCacheEntry {
+  tags: GithubTag[];
+  fetchedAt: number;
+  freshUntil: number;
+}
+
+const githubTagCache = new Map<string, GithubTagCacheEntry>();
+
+// Lists a repository's tags with their commit SHAs. Only called when the reader asks for release
+// markers, since an unauthenticated GitHub request costs one of 60 an hour. The result is kept
+// for as long as the response's Cache-Control max-age says it is fresh (#137).
+export async function fetchGithubTags(owner: string, repo: string, now: () => number = Date.now): Promise<GithubTag[]> {
+  const key = `${owner}/${repo}`;
+  const cached = githubTagCache.get(key);
+  if (cached && now() < cached.freshUntil) return cached.tags;
+
+  let response: Response;
+  try {
+    response = await fetch(`https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/tags?per_page=100`, {
+      headers: { Accept: 'application/vnd.github+json' },
+    });
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : String(error);
+    throw new Error(`Could not load release tags: ${message}`);
+  }
+  const body = await response.text();
+  if (!response.ok) {
+    const message = githubErrorMessage(body);
+    throw rateLimitFrom(response.status, name => response.headers.get(name), message)
+      ?? new Error(`Could not load release tags: ${message}`);
+  }
+
+  let data: unknown;
+  try {
+    data = JSON.parse(body);
+  } catch {
+    throw new Error('GitHub did not return a JSON list of release tags.');
+  }
+  if (!Array.isArray(data)) throw new Error('GitHub did not return a JSON list of release tags.');
+  const tags: GithubTag[] = data.flatMap(item => {
+    if (isRecord(item) && typeof item.name === 'string' && isRecord(item.commit) && typeof item.commit.sha === 'string') {
+      return [{ name: item.name, commit: item.commit.sha }];
+    }
+    return [];
+  });
+  const fetchedAt = now();
+  githubTagCache.set(key, { tags, fetchedAt, freshUntil: fetchedAt + maxAgeSeconds(response.headers.get('cache-control')) * 1000 });
+  return tags;
 }
 
 // A URL that serves a web page or another file instead of JSON would otherwise surface the
 // parser's own message ("Unexpected token '<'"), which does not say what to fix.
-function parseJson(text: string): unknown {
+function parseJson(text: string, contentType?: string | null): unknown {
   try {
     return JSON.parse(text);
   } catch {
+    if (/^\s*text\/html\b/i.test(contentType ?? '')) {
+      throw new Error('The data source did not return JSON. It answered with a web page (HTML): check that the address points to the history.json file itself, not to a page that shows it.');
+    }
     throw new Error('The data source did not return JSON. Check that the URL points to a history or snapshot JSON file.');
   }
 }
 
-export async function fetchSnapshotHistory(dataSourceUrl?: string, now: () => number = Date.now): Promise<SnapshotHistory> {
-  if (!dataSourceUrl) {
-    // No data source yet: show the sample history (the page labels it as sample data)
-    return new Promise((resolve) => {
-      setTimeout(() => resolve(parseHistory(SAMPLE_HISTORY)), 500);
-    });
-  }
+function browserOnline(): boolean {
+  return typeof navigator === 'undefined' || navigator.onLine !== false;
+}
 
+function failureContext(address: string, error: unknown, policyBlocked: boolean): FailureContext {
+  const cause = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+  return {
+    address,
+    cause,
+    online: browserOnline(),
+    policyBlocked,
+    pageOrigin: typeof location === 'undefined' ? '' : location.origin,
+    userAgent: typeof navigator === 'undefined' ? undefined : navigator.userAgent,
+  };
+}
+
+interface SourceRead {
+  data: unknown;
+  fetchedAt: number;
+  freshUntil: number;
+}
+
+async function readSourceJson(dataSourceUrl: string, now: () => number, onProgress?: ProgressCallback, signal?: AbortSignal): Promise<SourceRead> {
+  const resolved = parseDataSource(dataSourceUrl);
   // Handle GitHub API integration
   // Expected format: github://owner/repo/branch/path/to/history.json
-  if (dataSourceUrl.startsWith('github://')) {
-    const parts = dataSourceUrl.replace('github://', '').split('/');
+  if (resolved.url.startsWith('github://')) {
+    const parts = resolved.url.replace('github://', '').split('/');
     if (parts.length >= 4) {
       const owner = parts[0];
       const repo = parts[1];
       const ref = parts[2];
       const path = parts.slice(3).join('/');
 
-      const cached = githubCache.get(dataSourceUrl);
-      if (cached && now() < cached.freshUntil) return cached.history;
+      const cached = githubCache.get(resolved.url);
+      if (cached && now() < cached.freshUntil) {
+        return { data: cached.data, fetchedAt: cached.fetchedAt, freshUntil: cached.freshUntil };
+      }
 
       let content: string;
       let cacheControl: string | null;
@@ -366,39 +760,268 @@ export async function fetchSnapshotHistory(dataSourceUrl?: string, now: () => nu
         // reaches (checked 2026-10-28).
         const response = await fetch(contentsUrl(owner, repo, ref, path), {
           headers: { Accept: 'application/vnd.github.v3.raw' },
+          ...(signal ? { signal } : {}),
         });
-        content = await response.text();
         if (!response.ok) {
-          const message = githubErrorMessage(content);
-          throw rateLimitFrom(response.status, name => response.headers.get(name), message) ?? new Error(message);
+          const message = githubErrorMessage(await response.text());
+          const rateLimit = rateLimitFrom(response.status, name => response.headers.get(name), message);
+          if (rateLimit) throw rateLimit;
+          if (resolved.shorthand && response.status === 404) {
+            throw new RepoHistoryNotFoundError(
+              `No ${DEFAULT_HISTORY_FILE} was found in ${owner}/${repo} on branch "${DEFAULT_HISTORY_BRANCH}". The Budget Gate Action writes this file there when history-branch is ${DEFAULT_HISTORY_BRANCH}: run the Action on that repository to create the branch and file, or use github://${owner}/${repo}/<branch>/<path> for another branch or path.`,
+            );
+          }
+          throw new Error(message);
         }
         // A file arrives with the raw media type; a directory still arrives as its JSON listing.
         if (/^application\/json\b/i.test(response.headers.get('content-type') ?? '')) {
           throw new Error('Not a valid file');
         }
         cacheControl = response.headers.get('cache-control');
+        content = await readTextLimited(resolved.url, response, onProgress);
       } catch (error: unknown) {
-        if (error instanceof RateLimitError) throw error;
+        if (signal?.aborted) throw error;
+        if (error instanceof RateLimitError || error instanceof RepoHistoryNotFoundError) throw error;
+        // Only a request the browser stopped is a TypeError; being offline is then the one cause it reports.
+        if (error instanceof TypeError && !browserOnline()) throw explainFailedRequest(failureContext(contentsUrl(owner, repo, ref, path), error, false));
         const message = error instanceof Error ? error.message : String(error);
         throw new Error(`GitHub API fetch failed: ${message}`);
       }
-      const history = parseHistory(parseJson(content));
+      const data = parseJson(content);
       const fetchedAt = now();
-      githubCache.set(dataSourceUrl, { history, fetchedAt, freshUntil: fetchedAt + maxAgeSeconds(cacheControl) * 1000 });
-      return history;
+      return { data, fetchedAt, freshUntil: fetchedAt + maxAgeSeconds(cacheControl) * 1000 };
     } else {
       throw new Error('Invalid github:// URL format. Expected github://owner/repo/branch/path');
     }
   }
 
-  // Standard fetch for normal URLs
-  const response = await fetch(dataSourceUrl);
+  // Standard fetch for normal URLs. A request the browser stops gives a bare TypeError; the
+  // reason is worked out as far as the browser allows (#107).
+  const policy = watchPolicyViolations(resolved.url);
+  let response: Response;
+  try {
+    response = await fetch(resolved.url, signal ? { signal } : undefined);
+  } catch (error: unknown) {
+    if (error instanceof DOMException && error.name === 'AbortError') throw error;
+    const blocked = await policy.blocked();
+    throw explainFailedRequest(failureContext(resolved.url, error, blocked));
+  } finally {
+    policy.stop();
+  }
   if (!response.ok) {
     const rateLimit = rateLimitFrom(response.status, name => response.headers.get(name), response.statusText);
     if (rateLimit) throw rateLimit;
     // HTTP/2 responses have no status text, so the status code is always shown.
     const status = response.statusText ? `HTTP ${response.status} ${response.statusText}` : `HTTP ${response.status}`;
-    throw new Error(`Failed to fetch history: ${status}`);
+    const hint = response.status === 404 ? notFoundHint(resolved.url) : null;
+    throw new Error(`Failed to fetch history: ${status}${hint ? `. ${hint}` : ''}`);
   }
-  return parseHistory(parseJson(await response.text()));
+  const contentType = response.headers.get('content-type');
+  const text = await readTextLimited(resolved.url, response, onProgress);
+  // A redirect that ends on a web page is what a sign-in page looks like.
+  if (response.redirected && /^\s*text\/html\b/i.test(contentType ?? '')) {
+    let isJson = true;
+    try {
+      JSON.parse(text);
+    } catch {
+      isJson = false;
+    }
+    if (!isJson) {
+      throw loginRedirectError({ ...failureContext(resolved.url, new Error('redirected to a web page'), false), finalAddress: response.url, contentType: contentType ?? '' });
+    }
+  }
+  return { data: parseJson(text, contentType), fetchedAt: now(), freshUntil: 0 };
+}
+
+function keepGithubResult(dataSourceUrl: string, read: SourceRead, data: unknown): void {
+  const resolved = parseDataSource(dataSourceUrl);
+  if (!resolved.url.startsWith('github://')) return;
+  githubCache.set(resolved.url, { data, fetchedAt: read.fetchedAt, freshUntil: read.freshUntil });
+}
+
+export async function fetchSnapshotHistory(dataSourceUrl?: string, now: () => number = Date.now, onProgress?: ProgressCallback, signal?: AbortSignal): Promise<SnapshotHistory> {
+  const resolved = parseDataSource(dataSourceUrl ?? '');
+  if (!resolved.url) {
+    // No data source yet: show the sample history (the page labels it as sample data)
+    return parseHistory(SAMPLE_HISTORY);
+  }
+
+  const read = await readSourceJson(dataSourceUrl ?? '', now, onProgress, signal);
+  const history = parseHistory(read.data);
+  keepGithubResult(dataSourceUrl ?? '', read, history);
+  return history;
+}
+
+// A source is an index when its file name is index.json (with or without a query or fragment).
+// The body still decides: a history served under that name keeps working as a history.
+export function isIndexSource(dataSourceUrl: string): boolean {
+  if (!dataSourceUrl) return false;
+  let name: string;
+  if (dataSourceUrl.startsWith('github://')) {
+    name = dataSourceUrl.slice('github://'.length).split(/[/?#]/).filter(Boolean).pop() ?? '';
+  } else {
+    try {
+      name = new URL(dataSourceUrl).pathname.split('/').filter(Boolean).pop() ?? '';
+    } catch {
+      name = dataSourceUrl.split(/[?#]/)[0].split('/').filter(Boolean).pop() ?? '';
+    }
+  }
+  try {
+    name = decodeURIComponent(name);
+  } catch {
+    // A name that cannot be decoded cannot be index.json either.
+  }
+  return name.toLowerCase() === 'index.json';
+}
+
+function isIndexEntry(value: unknown): value is HistoryIndexEntry {
+  return isRecord(value)
+    && typeof value.name === 'string' && value.name.trim() !== ''
+    && typeof value.path === 'string' && value.path.trim() !== '';
+}
+
+function indexEntries(entries: unknown[]): HistoryIndex {
+  if (!entries.every(isIndexEntry)) {
+    throw new Error('index.json: every entry needs a non-empty "name" and "path".');
+  }
+  return { entries: entries.map(entry => ({ name: entry.name, path: entry.path })) };
+}
+
+// Accepts the two documented forms: a list of entries, or { version: 1, entries: [...] }. A plain
+// list is not an index when it is empty or holds snapshots, so those stay valid histories.
+export function parseHistoryIndex(data: unknown): HistoryIndex | null {
+  if (Array.isArray(data)) {
+    // An empty list is a valid empty history, and a list of snapshots is a history. A list whose
+    // items look like entries is meant as an index, so a missing name or path is an error here.
+    return data.length > 0 && data.every(item => isRecord(item) && ('name' in item || 'path' in item))
+      ? indexEntries(data)
+      : null;
+  }
+  if (isRecord(data) && Array.isArray(data.entries)) {
+    if (data.version !== 1) {
+      throw new Error(`index.json has version ${typeof data.version === 'string' ? `"${data.version}"` : String(data.version)}; this dashboard supports version 1.`);
+    }
+    return { version: 1, ...indexEntries(data.entries) };
+  }
+  return null;
+}
+
+const PATH_SCHEME = /^[a-zA-Z][a-zA-Z0-9+.-]*:/;
+const PATH_PUNCTUATION = /[\\?#]/;
+const BAD_PATH = 'index.json: expected a relative file path inside the index directory.';
+
+// Checks a path as written and after decoding, so %2e%2e%2f and %5c cannot slip through. A scheme,
+// a backslash, a query, a fragment or a control character is never a relative file path here.
+function checkPathText(path: string): void {
+  const control = Array.from(path).some(char => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127);
+  if (!path || control || PATH_PUNCTUATION.test(path) || PATH_SCHEME.test(path) || path.startsWith('/')) {
+    throw new Error(BAD_PATH);
+  }
+}
+
+function decodedPathPart(part: string): string {
+  try {
+    return decodeURIComponent(part);
+  } catch {
+    throw new Error(BAD_PATH);
+  }
+}
+
+// Resolves an entry's relative path against the index file's directory, without ever leaving it.
+// For an https:// index the browser resolves the URL and the result must keep the same origin and
+// stay under the index's directory. A github:// index has no URL resolver, so its directory parts
+// are counted and any ".." that goes above them is refused.
+export function resolveIndexEntryPath(dataSourceUrl: string, path: string): string {
+  if (typeof path !== 'string' || !path.trim()) throw new Error(BAD_PATH);
+  checkPathText(path);
+  const parts = path.split('/').map(decodedPathPart);
+  for (const part of parts) {
+    checkPathText(part);
+    // An encoded slash (%2f) inside one segment is never part of a file name here.
+    if (part.includes('/')) throw new Error(BAD_PATH);
+  }
+
+  if (dataSourceUrl.startsWith('github://')) {
+    const sourceParts = dataSourceUrl.slice('github://'.length).split('/');
+    if (sourceParts.length < 4) throw new Error('Invalid github:// index URL. Expected github://owner/repo/branch/dir/index.json');
+    const [owner, repo, ref] = sourceParts;
+    const dir = sourceParts.slice(3, -1).map(decodedPathPart);
+    const joined = [...dir];
+    for (const part of parts) {
+      if (part === '.') continue;
+      if (part === '..') {
+        if (joined.length <= dir.length) throw new Error(BAD_PATH);
+        joined.pop();
+      } else {
+        joined.push(part);
+      }
+    }
+    if (joined.length === dir.length) throw new Error(BAD_PATH);
+    return `github://${owner}/${repo}/${ref}/${joined.join('/')}`;
+  }
+
+  // A relative source (as used by the self-hosted container) resolves against the page itself.
+  const base = new URL(dataSourceUrl, typeof location === 'undefined' ? 'http://localhost/' : location.href);
+  const baseDir = base.pathname.slice(0, base.pathname.lastIndexOf('/') + 1);
+  const resolved = new URL(path, base);
+  if (resolved.origin !== base.origin || resolved.protocol !== base.protocol || !resolved.pathname.startsWith(baseDir)) {
+    throw new Error(BAD_PATH);
+  }
+  if (resolved.pathname === baseDir) throw new Error(BAD_PATH);
+  return resolved.href;
+}
+
+function contractLoad(name: string, path: string, outcome: PromiseSettledResult<{ source: string; history: SnapshotHistory }>): ContractLoad {
+  if (outcome.status === 'fulfilled') {
+    const { source, history } = outcome.value;
+    const ready = history.snapshots.length > 0;
+    return {
+      name,
+      path,
+      source,
+      status: ready ? 'ready' : 'empty',
+      history: ready ? history : null,
+      error: null,
+      fetchInfo: source.startsWith('github://') ? githubFetchInfo(source) : null,
+    };
+  }
+  const reason: unknown = outcome.reason;
+  return {
+    name,
+    path,
+    // The path may have failed before it was resolved; never put a bad address in the UI.
+    source: '',
+    status: reason instanceof RateLimitError ? 'rate-limited' : 'failed',
+    history: null,
+    error: reason instanceof Error ? reason : new Error(String(reason)),
+    fetchInfo: null,
+  };
+}
+
+// Loads a source: a single history as before, or an index whose entries are each fetched on their
+// own. Promise.allSettled keeps one damaged, unreadable or unsafe history from hiding the others.
+export async function fetchHistorySet(dataSourceUrl?: string, now: () => number = Date.now, signal?: AbortSignal): Promise<HistorySet> {
+  if (!dataSourceUrl || !isIndexSource(dataSourceUrl)) {
+    return { kind: 'history', history: await fetchSnapshotHistory(dataSourceUrl, now, undefined, signal) };
+  }
+
+  const read = await readSourceJson(dataSourceUrl, now, undefined, signal);
+  const index = parseHistoryIndex(read.data);
+  if (!index) {
+    // A history called index.json is still a history; the name alone never invents entries.
+    const history = parseHistory(read.data);
+    keepGithubResult(dataSourceUrl, read, history);
+    return { kind: 'history', history };
+  }
+  keepGithubResult(dataSourceUrl, read, read.data);
+
+  const settled = await Promise.allSettled(index.entries.map(async entry => {
+    const source = resolveIndexEntryPath(dataSourceUrl, entry.path);
+    return { source, history: await fetchSnapshotHistory(source, now, undefined, signal) };
+  }));
+  return {
+    kind: 'index',
+    index,
+    contracts: settled.map((outcome, i) => contractLoad(index.entries[i].name, index.entries[i].path, outcome)),
+  };
 }
