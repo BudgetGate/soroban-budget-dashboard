@@ -1,6 +1,7 @@
 .github/avatar.png
 .github/screenshots/by-function.png
 .github/screenshots/charts.png
+.github/screenshots/compare-local-recording.png
 .github/screenshots/compare.png
 .github/screenshots/function-changes.png
 .github/screenshots/function-chart.png
@@ -10,11 +11,18 @@
 .github/screenshots/mobile-cards-320.png
 .github/screenshots/mobile-cards-390.png
 .github/screenshots/mobile-cards-768.png
+.github/screenshots/multi-history-overview.png
 .github/screenshots/overview.png
 .github/screenshots/percent-change.png
 .github/screenshots/snapshot-order-after.png
 .github/screenshots/snapshot-order-before.png
 .github/screenshots/top-movers.png
 .github/screenshots/trend-alerts.png
+public/apple-touch-icon.png
 public/favicon.png
+public/icon-192.png
+public/icon-512.png
+public/link-preview.png
+src/assets/fonts/jetbrains-mono-bold.woff2
+src/assets/fonts/jetbrains-mono-regular.woff2
 src/assets/hero.png

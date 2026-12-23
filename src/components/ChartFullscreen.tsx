@@ -62,7 +62,7 @@ export default function ChartFullscreen({ title, heading, actions, available = t
   return (
     <>
       <div className="flex items-start justify-between gap-4 mb-4">
-        <h3 className="text-sm font-bold text-[#00ff9d] uppercase tracking-widest">{heading}</h3>
+        <h3 className="text-sm font-bold text-accent uppercase tracking-widest">{heading}</h3>
         <div className="flex flex-wrap items-center justify-end gap-2">
           {actions}
           {available && (
@@ -93,7 +93,7 @@ export default function ChartFullscreen({ title, heading, actions, available = t
               setOpen(false);
             }
           }}
-          className="fixed inset-0 m-0 w-screen h-screen max-w-none max-h-none p-6 bg-[#030303] border border-[#00ff9d]/40 text-[#00ff9d] font-mono flex flex-col gap-4 backdrop:bg-black/90"
+          className="fixed inset-0 m-0 w-screen h-screen max-w-none max-h-none p-6 bg-surface border border-accent/40 text-accent font-mono flex flex-col gap-4 backdrop:bg-surface/90"
         >
           <div className="flex items-start justify-between gap-4">
             <h2 className="text-base font-bold uppercase tracking-widest">{heading}</h2>

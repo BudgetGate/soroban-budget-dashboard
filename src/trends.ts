@@ -9,8 +9,21 @@ import type { Thresholds } from './thresholds';
 export const CAP_WARNING_PCT = 80;
 export const CAP_WINDOW = 5;
 export const CAP_HORIZON_COMMITS = 10;
+
+// The warning level used by the trend alerts: at or above the cap warning percentage.
+export type CapWarningLevel = 'ok' | 'warning';
+export function capWarningLevel(pct: number): CapWarningLevel {
+  return pct >= CAP_WARNING_PCT ? 'warning' : 'ok';
+}
 export const CREEP_RISES = 3;
 export const CREEP_TOTAL_PCT = 10;
+
+// Falls (#121), the mirror of the rules for rises: a fall of more than IMPROVEMENT_LIMIT_PCT between
+// two measurements, and a metric that fell in each of the last STEADY_FALLS measurements by
+// STEADY_FALL_TOTAL_PCT or more in total. The rules themselves are in improvements.ts.
+export const IMPROVEMENT_LIMIT_PCT = 10;
+export const STEADY_FALLS = 3;
+export const STEADY_FALL_TOTAL_PCT = 10;
 
 // A function's share of its network cap is projected to reach CAP_WARNING_PCT within
 // CAP_HORIZON_COMMITS commits, at the slope of a least-squares line through its last

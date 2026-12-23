@@ -67,17 +67,17 @@ function CommitNotes({ commits, notes, saved, onSetNote, onImport }: CommitNotes
 
   return (
     <div role="group" aria-label="Notes on commits" className="glass-panel p-6 mb-8">
-      <h2 className="text-sm font-bold text-[#00ff9d] tracking-widest uppercase flex items-center gap-2 mb-2">
+      <h2 className="text-sm font-bold text-accent tracking-widest uppercase flex items-center gap-2 mb-2">
         <NotebookPen className="w-4 h-4" /> Your notes on commits
       </h2>
-      <p className="text-xs text-[#00ff9d]/70 leading-relaxed mb-4">
+      <p className="text-xs text-soft leading-relaxed mb-4">
         Write down why a number changed. Notes are kept in this browser, for this data source only. Nobody else sees them
         unless you export them and share the file. They appear on the charts and in the history tables.
       </p>
 
       {commits.length > 0 && (
         <div className="grid gap-3 md:grid-cols-[14rem_1fr] items-start">
-          <label className="text-xs text-[#00ff9d] font-bold uppercase tracking-widest">
+          <label className="text-xs text-accent font-bold uppercase tracking-widest">
             Commit
             <select className={`${field} mt-1 normal-case font-normal`} value={commit} onChange={event => setChosen(event.target.value)}>
               {commits.map(c => (
@@ -87,7 +87,7 @@ function CommitNotes({ commits, notes, saved, onSetNote, onImport }: CommitNotes
               ))}
             </select>
           </label>
-          <label className="text-xs text-[#00ff9d] font-bold uppercase tracking-widest">
+          <label className="text-xs text-accent font-bold uppercase tracking-widest">
             Note
             <textarea
               className={`${field} mt-1 normal-case font-normal`}
@@ -96,7 +96,7 @@ function CommitNotes({ commits, notes, saved, onSetNote, onImport }: CommitNotes
               value={text}
               onChange={event => setDraft({ commit, text: event.target.value })}
             />
-            <span className="text-[10px] text-[#00ff9d]/60 normal-case font-normal">{text.length} of {NOTE_MAX_LENGTH} characters</span>
+            <span className="text-[10px] text-dim normal-case font-normal">{text.length} of {NOTE_MAX_LENGTH} characters</span>
           </label>
         </div>
       )}
@@ -112,9 +112,9 @@ function CommitNotes({ commits, notes, saved, onSetNote, onImport }: CommitNotes
         </label>
       </div>
 
-      <p role="status" className="mt-3 text-[10px] text-[#00ff9d]/70 uppercase min-h-4">{message}</p>
+      <p role="status" className="mt-3 text-[10px] text-soft uppercase min-h-4">{message}</p>
       {!saved && (
-        <p role="alert" className="mt-1 text-[10px] text-[#ff0080] uppercase">
+        <p role="alert" className="mt-1 text-[10px] text-alert uppercase">
           These notes are not saved: this browser did not allow it, or the data source address holds a token or password. They last until you close the page; export them to keep them.
         </p>
       )}
@@ -123,14 +123,14 @@ function CommitNotes({ commits, notes, saved, onSetNote, onImport }: CommitNotes
         <ul aria-label="Saved notes" className="mt-4 space-y-1 text-xs">
           {here.map(c => (
             <li key={c.commit}>
-              <button type="button" className="text-[#00ff9d] font-bold underline mr-2" onClick={() => { setChosen(c.commit); setDraft(null); }}>{c.commit}</button>
-              <span className="text-[#00ff9d]/80 break-words">{notes[c.commit]}</span>
+              <button type="button" className="text-accent font-bold underline mr-2" onClick={() => { setChosen(c.commit); setDraft(null); }}>{c.commit}</button>
+              <span className="text-soft break-words">{notes[c.commit]}</span>
             </li>
           ))}
         </ul>
       )}
       {elsewhere > 0 && (
-        <p className="mt-2 text-[10px] text-[#00ff9d]/60 uppercase">
+        <p className="mt-2 text-[10px] text-dim uppercase">
           {elsewhere} saved {elsewhere === 1 ? 'note is' : 'notes are'} for {elsewhere === 1 ? 'a commit' : 'commits'} that {elsewhere === 1 ? 'is' : 'are'} not in this history, and kept.
         </p>
       )}

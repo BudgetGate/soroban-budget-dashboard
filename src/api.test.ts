@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { clearGithubCache, fetchGithubTags, fetchSnapshotHistory, githubFetchInfo, githubRepoFromUrl, MAX_HISTORY_BYTES, maxAgeSeconds, parseDataSource, parseHistory, rateLimitFrom, RateLimitError, resolveDataSource, subscribeHistoryProgress } from './api';
+import { clearGithubCache, fetchGithubTags, fetchHistorySet, fetchSnapshotHistory, githubFetchInfo, githubRepoFromUrl, isIndexSource, MAX_HISTORY_BYTES, maxAgeSeconds, parseDataSource, parseHistory, parseHistoryIndex, parseHistoryText, parseLocalSnapshot, rateLimitFrom, RateLimitError, resolveDataSource, resolveIndexEntryPath, subscribeHistoryProgress } from './api';
 import { historyOrderInfo } from './snapshotOrder';
 
 // Stands in for the network on github:// reads; a response body can be read only once, so each
@@ -202,6 +202,19 @@ describe('fetchSnapshotHistory', () => {
     vi.unstubAllGlobals();
     githubFetch.mockReset();
     clearGithubCache();
+  });
+
+  it('returns the sample history without a made-up wait', async () => {
+    vi.useFakeTimers();
+    try {
+      const history = fetchSnapshotHistory();
+      // Nothing scheduled, and it settles with no time passing at all.
+      expect(vi.getTimerCount()).toBe(0);
+      await expect(history).resolves.toMatchObject({ snapshots: expect.any(Array) });
+      expect((await history).snapshots.length).toBeGreaterThan(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('turns a rate-limited fetch into a RateLimitError', async () => {
@@ -627,5 +640,309 @@ describe('maxAgeSeconds', () => {
     { header: undefined, want: 0 },
   ])('$header → $want', ({ header, want }) => {
     expect(maxAgeSeconds(header)).toBe(want);
+  });
+});
+
+describe('parseLocalSnapshot', () => {
+  const local = snapshot('2.0', {
+    generated_at: '2026-12-01T10:00:00Z',
+    commit_sha: 'local001',
+    functions: [validFn({ memory_bytes: null, read_entries: null, write_entries: undefined })],
+  });
+
+  it('reads a single --output-json snapshot without fetching anything', () => {
+    const fetchSpy = vi.fn();
+    vi.stubGlobal('fetch', fetchSpy);
+    try {
+      expect(parseLocalSnapshot(JSON.stringify(local), 'testnet')).toEqual(local);
+      expect(fetchSpy).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('keeps unknown values unknown instead of turning them into 0', () => {
+    const parsed = parseLocalSnapshot(JSON.stringify(local), 'testnet');
+    const fn = parsed.functions[0];
+    expect(fn.memory_bytes).toBeNull();
+    expect(fn.read_entries).toBeNull();
+    expect(fn.write_entries).toBeUndefined();
+    expect(fn.cpu_instructions).toBe(1000);
+  });
+
+  it('does not check the network when no history network is given', () => {
+    expect(parseLocalSnapshot(JSON.stringify(local))).toEqual(local);
+  });
+
+  it.each([
+    { name: 'text that is not JSON', text: '<html></html>', error: /Local snapshot: the file is not JSON\./ },
+    { name: 'a history wrapper', text: JSON.stringify({ snapshots: [local] }), error: /expected one snapshot object written by --output-json/ },
+    { name: 'a list of snapshots', text: JSON.stringify([local]), error: /expected one snapshot object written by --output-json/ },
+    { name: 'an object with no functions', text: JSON.stringify({ schema_version: '2.0' }), error: /expected one snapshot object written by --output-json/ },
+    { name: 'an unsupported version', text: JSON.stringify(snapshot('3.0')), error: /Local snapshot: .*schema_version "3\.0".*Supported versions: 1\.0, 2\.0\./ },
+    { name: 'a snapshot with an invalid function', text: JSON.stringify(snapshot('2.0', { functions: [validFn({ cpu_instructions: -1 })] })), error: /Local snapshot: .*invalid "cpu_instructions"/ },
+  ])('rejects $name', ({ text, error }) => {
+    expect(() => parseLocalSnapshot(text, 'testnet')).toThrow(error);
+  });
+
+  it.each([
+    { name: 'a different named network', localNetwork: 'mainnet', historyNetwork: 'testnet', error: /measured on mainnet, but the loaded history is on testnet/ },
+    { name: 'an unnamed local network', localNetwork: '', historyNetwork: 'testnet', error: /measured on an unnamed network, but the loaded history is on testnet/ },
+    { name: 'an unnamed history network', localNetwork: 'testnet', historyNetwork: '', error: /measured on testnet, but the loaded history is on an unnamed network/ },
+  ])('rejects $name', ({ localNetwork, historyNetwork, error }) => {
+    const text = JSON.stringify(snapshot('2.0', { network: localNetwork }));
+    expect(() => parseLocalSnapshot(text, historyNetwork)).toThrow(error);
+  });
+});
+
+describe('isIndexSource', () => {
+  it.each([
+    { name: 'an https index', url: 'https://example.test/histories/index.json', want: true },
+    { name: 'an index with a query', url: 'https://example.test/index.json?v=2', want: true },
+    { name: 'a github index', url: 'github://o/r/main/histories/index.json', want: true },
+    { name: 'an encoded index name', url: 'https://example.test/INDEX%2Ejson', want: true },
+    { name: 'a history', url: 'https://example.test/histories/history.json', want: false },
+    { name: 'a raw GitHub history', url: 'https://raw.githubusercontent.com/o/r/main/history.json', want: false },
+    { name: 'an empty source', url: '', want: false },
+  ])('$name → $want', ({ url, want }) => {
+    expect(isIndexSource(url)).toBe(want);
+  });
+});
+
+describe('parseHistoryIndex', () => {
+  it.each([
+    { name: 'a bare list of entries', data: [{ name: 'Token', path: 'token/history.json' }] },
+    { name: 'a version 1 object', data: { version: 1, entries: [{ name: 'AMM', path: 'amm/history.json' }] } },
+    { name: 'an empty version 1 object', data: { version: 1, entries: [] } },
+  ])('accepts $name', ({ data }) => {
+    expect(parseHistoryIndex(data)).toEqual(Array.isArray(data) ? { entries: data } : data);
+  });
+
+  it.each([
+    { name: 'an empty list (a valid empty history)', data: [] },
+    { name: 'a history object', data: { snapshots: [] } },
+    { name: 'a snapshot list', data: [snapshot('2.0')] },
+    { name: 'an object without entries', data: { version: 1 } },
+  ])('does not claim $name is an index', ({ data }) => {
+    expect(parseHistoryIndex(data)).toBeNull();
+  });
+
+  it.each([
+    { name: 'an unsupported version', data: { version: 2, entries: [{ name: 'A', path: 'a.json' }] }, error: /supports version 1/ },
+    { name: 'an entry without a path', data: [{ name: 'A' }], error: /needs a non-empty "name" and "path"/ },
+    { name: 'an entry with a numeric name', data: [{ name: 7, path: 'a.json' }], error: /needs a non-empty "name" and "path"/ },
+    { name: 'an entry with an empty path', data: [{ name: 'A', path: '  ' }], error: /needs a non-empty "name" and "path"/ },
+    { name: 'a malformed entries list', data: { version: 1, entries: ['a.json'] }, error: /needs a non-empty "name" and "path"/ },
+  ])('rejects $name', ({ data, error }) => {
+    expect(() => parseHistoryIndex(data)).toThrow(error);
+  });
+});
+
+describe('resolveIndexEntryPath', () => {
+  const httpsBase = 'https://example.test/histories/index.json';
+  const githubBase = 'github://o/r/main/histories/index.json';
+
+  it.each([
+    { name: 'a file beside the index', base: httpsBase, path: 'token.json', want: 'https://example.test/histories/token.json' },
+    { name: 'a nested file', base: httpsBase, path: 'token/history.json', want: 'https://example.test/histories/token/history.json' },
+    { name: 'a dot segment', base: httpsBase, path: './token.json', want: 'https://example.test/histories/token.json' },
+    { name: 'a return inside the base', base: httpsBase, path: 'token/../history.json', want: 'https://example.test/histories/history.json' },
+    { name: 'a github file beside the index', base: githubBase, path: 'token.json', want: 'github://o/r/main/histories/token.json' },
+    { name: 'a github file in a folder', base: githubBase, path: 'token/history.json', want: 'github://o/r/main/histories/token/history.json' },
+    { name: 'a github return inside the base', base: githubBase, path: 'token/../history.json', want: 'github://o/r/main/histories/history.json' },
+    { name: 'a decoded github name', base: githubBase, path: 'my%20contract/history.json', want: 'github://o/r/main/histories/my contract/history.json' },
+  ])('resolves $name', ({ base, path, want }) => {
+    expect(resolveIndexEntryPath(base, path)).toBe(want);
+  });
+
+  it.each([
+    { name: 'an https URL', path: 'https://evil.test/h.json' },
+    { name: 'an http URL', path: 'http://evil.test/h.json' },
+    { name: 'a protocol-relative URL', path: '//evil.test/h.json' },
+    { name: 'a javascript URL', path: 'javascript:alert(1)' },
+    { name: 'a data URL', path: 'data:text/plain,x' },
+    { name: 'a github URL', path: 'github://o/other/main/h.json' },
+    { name: 'a percent-encoded scheme', path: 'https:%2f%2fevil.test%2fh.json' },
+    { name: 'a backslash', path: 'a\\b.json' },
+    { name: 'an encoded backslash', path: 'a%5cb.json' },
+    { name: 'traversal', path: '../secret.json' },
+    { name: 'traversal after a folder', path: 'a/../../secret.json' },
+    { name: 'encoded traversal', path: '%2e%2e/secret.json' },
+    { name: 'an encoded slash in traversal', path: '..%2fsecret.json' },
+    { name: 'an absolute path', path: '/secret.json' },
+    { name: 'a query', path: 'h.json?token=secret' },
+    { name: 'a fragment', path: 'h.json#part' },
+    { name: 'a control character', path: 'h.json\u0000' },
+    { name: 'an invalid percent escape', path: '%zz.json' },
+    { name: 'an empty path', path: '' },
+    { name: 'only the index directory', path: 'a/..' },
+  ])('rejects $path on an https index', ({ path }) => {
+    expect(() => resolveIndexEntryPath(httpsBase, path)).toThrow();
+  });
+
+  it('resolves a relative source against the page, as the self-hosted container uses', () => {
+    expect(resolveIndexEntryPath('/histories/index.json', 'token/history.json'))
+      .toBe(new URL('/histories/token/history.json', location.href).href);
+  });
+
+  it.each([
+    'https://evil.test/h.json',
+    '//evil.test/h.json',
+    'javascript:alert(1)',
+    'github://o/other/main/h.json',
+    '..%2fsecret.json',
+    'a\\b.json',
+    '/secret.json',
+    '../../secret.json',
+  ])('rejects %s on a github index', path => {
+    expect(() => resolveIndexEntryPath(githubBase, path)).toThrow();
+  });
+});
+
+describe('fetchHistorySet', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    clearGithubCache();
+  });
+
+  // Answers by address, and remembers every read so the tests can check where paths resolved to.
+  function route(responses: Record<string, { body?: string; status?: number; contentType?: string }>) {
+    const calls: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      calls.push(url);
+      const answer = responses[url];
+      if (!answer) throw new Error(`Unexpected fetch: ${url}`);
+      return new Response(answer.body ?? '', {
+        status: answer.status ?? 200,
+        headers: { 'content-type': answer.contentType ?? 'application/json' },
+      });
+    }));
+    return calls;
+  }
+
+  const index = 'https://example.test/histories/index.json';
+  const indexBody = JSON.stringify({ version: 1, entries: [
+    { name: 'Token', path: 'token/history.json' },
+    { name: 'AMM', path: 'amm/history.json' },
+    { name: 'Vault', path: 'vault/history.json' },
+  ] });
+  function history(commit: string) {
+    return JSON.stringify({ snapshots: [snapshot('2.0', { commit_sha: commit, generated_at: '2026-12-01T00:00:00Z' })] });
+  }
+
+  it('resolves each path against the index and loads all three histories', async () => {
+    const calls = route({
+      [index]: { body: indexBody },
+      'https://example.test/histories/token/history.json': { body: history('aaaaaaa') },
+      'https://example.test/histories/amm/history.json': { body: history('bbbbbbb') },
+      'https://example.test/histories/vault/history.json': { body: history('ccccccc') },
+    });
+
+    const set = await fetchHistorySet(index);
+    expect(set.kind).toBe('index');
+    if (set.kind !== 'index') return;
+    expect(set.index.entries.map(e => e.name)).toEqual(['Token', 'AMM', 'Vault']);
+    expect(set.contracts.map(c => [c.name, c.status])).toEqual([
+      ['Token', 'ready'], ['AMM', 'ready'], ['Vault', 'ready'],
+    ]);
+    expect(set.contracts.map(c => c.history?.snapshots[0].commit_sha)).toEqual(['aaaaaaa', 'bbbbbbb', 'ccccccc']);
+    expect(calls).toEqual([
+      index,
+      'https://example.test/histories/token/history.json',
+      'https://example.test/histories/amm/history.json',
+      'https://example.test/histories/vault/history.json',
+    ]);
+  });
+
+  it('keeps the healthy histories when one is damaged, one fails and one is unsafe', async () => {
+    const calls = route({
+      [index]: { body: JSON.stringify({ version: 1, entries: [
+        { name: 'Good', path: 'good/history.json' },
+        { name: 'Broken', path: 'broken/history.json' },
+        { name: 'Missing', path: 'missing/history.json' },
+        { name: 'Unsafe', path: 'https://evil.test/history.json' },
+        { name: 'Also good', path: 'also-good/history.json' },
+      ] }) },
+      'https://example.test/histories/good/history.json': { body: history('aaaaaaa') },
+      'https://example.test/histories/broken/history.json': { body: '{not json' },
+      'https://example.test/histories/missing/history.json': { status: 404 },
+      'https://example.test/histories/also-good/history.json': { body: history('ddddddd') },
+    });
+
+    const set = await fetchHistorySet(index);
+    expect(set.kind).toBe('index');
+    if (set.kind !== 'index') return;
+    expect(set.contracts.map(c => c.status)).toEqual(['ready', 'failed', 'failed', 'failed', 'ready']);
+    expect(set.contracts[1].error?.message).toMatch(/did not return JSON/);
+    expect(set.contracts[2].error?.message).toMatch(/HTTP 404/);
+    expect(set.contracts[3].error?.message).toMatch(/relative file path/);
+    expect(set.contracts[3].source).toBe('');
+    expect(set.contracts[0].history?.snapshots[0].commit_sha).toBe('aaaaaaa');
+    expect(set.contracts[4].history?.snapshots[0].commit_sha).toBe('ddddddd');
+    expect(calls.some(url => url.startsWith('https://evil.test'))).toBe(false);
+  });
+
+  it('treats a history served as index.json as a single history', async () => {
+    route({ [index]: { body: history('aaaaaaa') } });
+
+    const set = await fetchHistorySet(index);
+    expect(set).toEqual({ kind: 'history', history: { snapshots: [snapshot('2.0', { commit_sha: 'aaaaaaa', generated_at: '2026-12-01T00:00:00Z' })] } });
+  });
+
+  it('leaves an ordinary history source loaded exactly as before', async () => {
+    const url = 'https://example.test/history.json';
+    route({ [url]: { body: history('aaaaaaa') } });
+
+    const set = await fetchHistorySet(url);
+    expect(set.kind).toBe('history');
+    expect(await fetchSnapshotHistory(url)).toEqual(set.kind === 'history' ? set.history : null);
+  });
+
+  it('reads a github index and its entries from the Contents API', async () => {
+    const raw = 'application/vnd.github.v3.raw';
+    const calls = route({
+      'https://api.github.com/repos/o/r/contents/histories%2Findex.json?ref=main': { body: indexBody, contentType: raw },
+      'https://api.github.com/repos/o/r/contents/histories%2Ftoken%2Fhistory.json?ref=main': { body: history('aaaaaaa'), contentType: raw },
+      'https://api.github.com/repos/o/r/contents/histories%2Famm%2Fhistory.json?ref=main': { body: history('bbbbbbb'), contentType: raw },
+      'https://api.github.com/repos/o/r/contents/histories%2Fvault%2Fhistory.json?ref=main': { body: history('ccccccc'), contentType: raw },
+    });
+
+    const set = await fetchHistorySet('github://o/r/main/histories/index.json');
+    expect(set.kind).toBe('index');
+    if (set.kind !== 'index') return;
+    expect(set.contracts.filter(c => c.status === 'ready')).toHaveLength(3);
+    expect(set.contracts[0].fetchInfo).not.toBeNull();
+    expect(calls).toHaveLength(4);
+  });
+});
+
+describe('parseHistoryText', () => {
+  it('applies the same checks and messages as a loaded history', () => {
+    expect(() => parseHistoryText('not json')).toThrow('The data source did not return JSON.');
+    expect(() => parseHistoryText('{"snapshots": []}')).not.toThrow();
+    expect(() => parseHistoryText('{"snapshots": [{"schema_version": "9.9", "functions": []}]}')).toThrow(/version/i);
+  });
+});
+
+describe('request abort signal (#109)', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    clearGithubCache();
+  });
+
+  it('passes the signal to fetch for https and github:// sources', async () => {
+    const controller = new AbortController();
+    const fetchMock = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ snapshots: [] }), {
+      status: 200,
+      headers: { 'content-type': 'application/vnd.github.v3.raw', 'cache-control': 'max-age=60' },
+    }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await fetchSnapshotHistory('https://example.test/history.json', Date.now, undefined, controller.signal);
+    expect(fetchMock.mock.calls[0][1]).toEqual({ signal: controller.signal });
+
+    await fetchSnapshotHistory('github://o/r/main/history.json', Date.now, undefined, controller.signal);
+    expect(fetchMock.mock.calls[1][1]).toMatchObject({ signal: controller.signal });
   });
 });

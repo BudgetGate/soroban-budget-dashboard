@@ -1,0 +1,72 @@
+name: Feature request
+description: Something the dashboard should let you do, starting from the problem.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Start with the problem. A clear problem often has a smaller answer
+        than the feature first thought of, and it is what lets us judge
+        whether a change worked.
+
+        If you are not sure whether this belongs in the dashboard at all, or
+        you want to talk it through first, use
+        [GitHub Discussions](https://github.com/BudgetGate/soroban-budget-core/discussions).
+        Questions live there rather than in the issue list.
+
+        One limit worth knowing: the snapshot format belongs to
+        [soroban-budget-core](https://github.com/BudgetGate/soroban-budget-core).
+        The dashboard can only show what a snapshot holds, so a request that
+        needs a new measurement is a core request first. Say so below if you
+        know, and do not worry if you do not.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem are you trying to solve?
+      description: What you were trying to find out or do, what the dashboard showed, and where it left you stuck. A real example, with the commits and functions involved, is better than a general case.
+    validations:
+      required: true
+
+  - type: textarea
+    id: context
+    attributes:
+      label: How often does this come up, and for whom? (optional)
+      description: For example every time a function gets more expensive, only when a history is long, or only on a phone. Say how large your history is if size is the problem.
+
+  - type: textarea
+    id: workaround
+    attributes:
+      label: What do you do today? (optional)
+      description: Reading history.json by hand, a script, core's own output, or nothing. What you reach for instead says a lot about what is missing.
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What would you like the dashboard to do? (optional)
+      description: Leave this empty if you have the problem but not a shape for the answer. If you do propose something, say what it should show when the data is missing, null or only one snapshot long.
+
+  - type: dropdown
+    id: data-available
+    attributes:
+      label: Is the data already in the snapshot?
+      description: Memory, for one, is recorded as null by core, and a snapshot holds only the highest share of any one metric's cap, not a share per metric.
+      options:
+        - Yes, the fields are already in history.json
+        - No, core would have to record something new
+        - Partly
+        - Not sure
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you considered (optional)
+      description: Other ways of solving the same problem, including doing it in core, in the Action, or in the documentation.
+
+  - type: textarea
+    id: example
+    attributes:
+      label: Example, sketch or picture (optional)
+      description: Drag a picture into this box, or paste one, or describe the numbers you would expect to see for a history you have. Do not post an address that contains a token, or a private history.

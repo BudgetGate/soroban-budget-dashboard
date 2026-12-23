@@ -97,7 +97,7 @@ export function chartSvgToPngBlob(svg: SVGSVGElement, scale = 2): Promise<Blob |
         resolve(null);
         return;
       }
-      context.fillStyle = '#030303';
+      context.fillStyle = 'var(--surface)';
       context.fillRect(0, 0, canvas.width, canvas.height);
       context.scale(scale, scale);
       context.drawImage(image, 0, 0, width, height);

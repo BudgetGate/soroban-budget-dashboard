@@ -28,7 +28,7 @@ export function ReleaseMarkerLabel({ viewBox, value, slot = 0 }: {
   const dx = anchor === 'start' ? 4 : -4;
   return (
     <g data-testid="release-marker">
-      <text x={x + dx} y={y} textAnchor={anchor} fill="#ffd400" fontSize={9} fontFamily="monospace">
+      <text x={x + dx} y={y} textAnchor={anchor} fill="var(--s4)" fontSize={9} fontFamily="monospace">
         {value}
       </text>
     </g>
@@ -39,7 +39,7 @@ export function ReleaseMarkerLine({ x, names, slot }: { x: string | number; name
   return (
     <ReferenceLine
       x={x}
-      stroke="#ffd400"
+      stroke="var(--s4)"
       strokeWidth={1}
       strokeDasharray="5 3"
       ifOverflow="hidden"
@@ -52,7 +52,7 @@ export function ReleaseMarkerLine({ x, names, slot }: { x: string | number; name
 export function ReleaseMarkerList({ title, markers }: { title: string; markers: ReleaseMarker[] }) {
   if (markers.length === 0) return null;
   return (
-    <ul aria-label={`${title} release tags`} className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-[#ffd400]">
+    <ul aria-label={`${title} release tags`} className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-s4">
       {markers.map(marker => (
         <li key={marker.commit}>{marker.names.join(', ')} at {marker.commit}</li>
       ))}

@@ -50,37 +50,37 @@ export default function CapProjectionChart({ trend }: { trend: CapTrend }) {
         <line
           data-part="limit"
           x1={PAD.left} y1={y(limitPct)} x2={WIDTH - PAD.right} y2={y(limitPct)}
-          stroke="#00ff9d" strokeOpacity={0.5} strokeWidth={1} strokeDasharray="1 3"
+          stroke="var(--accent)" strokeOpacity={0.5} strokeWidth={1} strokeDasharray="1 3"
         />
-        <text x={PAD.left - 4} y={y(limitPct) + 3} textAnchor="end" fontSize={8} fill="#00ff9d" fillOpacity={0.7}>
+        <text x={PAD.left - 4} y={y(limitPct) + 3} textAnchor="end" fontSize={8} fill="var(--accent)" fillOpacity={0.7}>
           {limitPct}%
         </text>
-        <text x={PAD.left - 4} y={y(yBottom)} textAnchor="end" fontSize={8} fill="#00ff9d" fillOpacity={0.5}>
+        <text x={PAD.left - 4} y={y(yBottom)} textAnchor="end" fontSize={8} fill="var(--accent)" fillOpacity={0.5}>
           {yBottom}%
         </text>
         <polyline
           data-part="measured"
           points={measured.map((p, i) => point(i, p)).join(' ')}
-          fill="none" stroke="#00ff9d" strokeWidth={1.5}
+          fill="none" stroke="var(--accent)" strokeWidth={1.5}
         />
         {measured.map((p, i) => (
-          <circle key={i} cx={x(i)} cy={y(p)} r={2.5} fill="#00ff9d" />
+          <circle key={i} cx={x(i)} cy={y(p)} r={2.5} fill="var(--accent)" />
         ))}
         {commitsToLimit !== null && (
           <line
             data-part="projection"
             x1={x(last)} y1={y(latest)} x2={x(xMax)} y2={y(limitPct)}
-            stroke="#ff0080" strokeWidth={1.5} strokeDasharray="5 3"
+            stroke="var(--alert)" strokeWidth={1.5} strokeDasharray="5 3"
           />
         )}
-        <text x={x(last)} y={HEIGHT - 3} textAnchor="middle" fontSize={8} fill="#00ff9d" fillOpacity={0.5}>latest</text>
+        <text x={x(last)} y={HEIGHT - 3} textAnchor="middle" fontSize={8} fill="var(--accent)" fillOpacity={0.5}>latest</text>
         {commitsToLimit !== null && (
-          <text x={x(xMax)} y={HEIGHT - 3} textAnchor="end" fontSize={8} fill="#ff0080" fillOpacity={0.8}>
+          <text x={x(xMax)} y={HEIGHT - 3} textAnchor="end" fontSize={8} fill="var(--alert)" fillOpacity={0.8}>
             +{oneDecimal(commitsToLimit)}
           </text>
         )}
       </svg>
-      <figcaption id={captionId} className="text-[#00ff9d]/50 mt-1">{caption}</figcaption>
+      <figcaption id={captionId} className="text-accent/50 mt-1">{caption}</figcaption>
     </figure>
   );
 }
