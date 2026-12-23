@@ -1313,7 +1313,7 @@ function Dashboard({ onSourceKind }: { onSourceKind: (kind: SourceKind) => void 
           )}
         />
       );
-      case 'empty': return <EmptyScreen onSetup={openSetup} onSample={sample} />;
+      case 'empty': return <EmptyScreen source={source} onSetup={openSetup} onSample={sample} />;
       case 'index': return (
         <HistoryIndexView index={current.index} contracts={current.contracts} onOpen={openIndexedContract} />
       );

@@ -184,13 +184,14 @@ export function ErrorScreen({ error, action, source, onRetry, onSample }: { erro
   );
 }
 
-export function EmptyScreen({ onSetup, onSample }: { onSetup?: () => void; onSample?: () => void }) {
+export function EmptyScreen({ source = '', onSetup, onSample }: { source?: string; onSetup?: () => void; onSample?: () => void }) {
   const { t } = useI18n();
+  const hasSource = source.trim() !== '';
   return (
     <div className="glass-panel p-12 text-center text-accent/50">
       <Settings className="w-12 h-12 mx-auto mb-4 opacity-40" />
-      <h2 className="text-xl font-bold text-accent mb-2 tracking-widest uppercase">{t('app.emptyTitle')}</h2>
-      <p className="text-sm">{t('app.emptyBody')}</p>
+      <h2 className="text-xl font-bold text-accent mb-2 tracking-widest uppercase">{hasSource ? t('app.emptyTitle') : t('app.emptyNoSourceTitle')}</h2>
+      <p className="text-sm">{hasSource ? t('app.emptyBody') : t('app.emptyNoSourceBody')}</p>
       <div className="flex flex-wrap items-center justify-center gap-3 mt-4">
         {onSetup && (
           <button type="button" onClick={onSetup} className="glass-button px-4 py-2 text-xs uppercase text-accent">
