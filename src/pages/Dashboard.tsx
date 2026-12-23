@@ -9,6 +9,7 @@ import type { CsvColumn } from '../export';
 import Header from '../components/Header';
 import DownloadHistory from '../components/DownloadHistory';
 import RefreshFailed from '../components/RefreshFailed';
+import AutoReloadStopped from '../components/AutoReloadStopped';
 import ErrorBoundary from '../components/ErrorBoundary';
 import CompareProjects from '../components/CompareProjects';
 import HistoryRange from '../components/HistoryRange';
@@ -52,6 +53,7 @@ import { notMeasured } from '../historyFile';
 import { safeSource } from '../dataDetails';
 import { historyOrderInfo } from '../snapshotOrder';
 import { useHistory } from '../useHistory';
+import { useAutoReload } from '../useAutoReload';
 import ChangeControls from '../components/ChangeControls';
 import { formatChange, loadChangeMode, saveChangeMode } from '../changeFormat';
 import type { ChangeMode } from '../changeFormat';
@@ -1046,6 +1048,17 @@ function Dashboard() {
   }, [state, selectedNetwork, thresholds.regressionLimitPct]);
   usePageTitle(pageState, resolvedSource, selection, refresh?.status === 'refreshing');
 
+  // The automatic reload (#144): off until the reader turns it on, running only while a loaded
+  // history can be reloaded, and stopping for good after repeated errors.
+  const reload = useCallback(() => load(source), [load, source]);
+  const autoReload = useAutoReload({
+    canRun: state.status === 'ready' && source !== '',
+    reloading: refresh?.status === 'refreshing',
+    refresh,
+    fetchInfo: state.status === 'ready' ? state.fetchInfo : null,
+    reload,
+  });
+
   const content = (current: HistoryState) => {
     switch (current.status) {
       case 'loading': return <LoadingScreen progress={progress} />;
@@ -1080,14 +1093,17 @@ function Dashboard() {
 
   return (
     <div className="min-h-screen p-4 md:p-8 relative z-10 selection:bg-[#00ff9d] selection:text-black">
-      <Header onApplySource={applySource} recentSources={recentSources} onRemoveRecent={removeRecent} onClearRecent={clearRecent} onShowShortcuts={() => setHelpOpen(true)} refreshing={refresh?.status === 'refreshing'} />
+      <Header onApplySource={applySource} recentSources={recentSources} onRemoveRecent={removeRecent} onClearRecent={clearRecent} onShowShortcuts={() => setHelpOpen(true)} refreshing={refresh?.status === 'refreshing'} autoReload={autoReload.enabled} onToggleAutoReload={() => autoReload.setEnabled(!autoReload.enabled)} autoReloadDisabled={source === ''} />
       {helpOpen && <ShortcutsHelp enabled={shortcutsEnabled} onEnabledChange={changeShortcutsEnabled} onClose={() => setHelpOpen(false)} />}
 
       <TimeSettingsContext.Provider value={timeSettings}>
         <main className="max-w-7xl mx-auto space-y-8 relative z-10 font-mono">
           <TimeControls settings={timeSettings} onChange={changeTimeSettings} />
           <ThresholdSettings thresholds={thresholds} onChange={changeThresholds} />
-          {refresh?.status === 'failed' && <RefreshFailed refresh={refresh} />}
+          {/* After repeated errors the automatic reload's own banner replaces the plain one. */}
+          {autoReload.stopped
+            ? <AutoReloadStopped stopped={autoReload.stopped} onRetry={() => autoReload.setEnabled(true)} />
+            : refresh?.status === 'failed' && <RefreshFailed refresh={refresh} />}
           {content(state)}
           {/* Its own source, state and error boundary, so a failure on one side leaves the other alone. */}
           <ErrorBoundary level="section" sectionName="Project comparison">
