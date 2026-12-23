@@ -1,6 +1,7 @@
 .github/avatar.png
 .github/screenshots/by-function.png
 .github/screenshots/charts.png
+.github/screenshots/compare-local-recording.png
 .github/screenshots/compare.png
 .github/screenshots/function-changes.png
 .github/screenshots/function-chart.png
