@@ -2,7 +2,7 @@
 # unprivileged user (uid 101) on port 8080. See the README section "Self-hosting with a container".
 # Base images are pinned by digest; Dependabot's docker ecosystem can update them.
 
-FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS build
+FROM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS build
 WORKDIR /app
 # .npmrc keeps install scripts off, as in CI.
 COPY package.json package-lock.json .npmrc ./
